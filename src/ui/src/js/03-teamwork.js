@@ -1053,10 +1053,11 @@ function makeDraggable(node, handle) {
 
 /* ---------------------------------------------------------------- 用量统计
    入口在**左侧栏底部** ⌂ 主页按钮旁边：chip 里收纳一个总 tokens，点开是贴在
-   chip 上方的收纳浮层（总览方块 → 模型占比条 → 会话明细）。数据来自
-   usages.summary（结构化：totals / models / sessions），全局一份，20s 内复用
-   缓存；侧栏收起 / 点外面 / Esc 都会把浮层收回去。
-   会话行可点：同/跨工作区都交给 session.select（后端按 cwd 索引打开）。   */
+   chip 上方的收纳浮层（总览方块 → 模型占比条 → 工作区明细）。数据来自
+   usages.summary（结构化：totals / models / workspaces / sessions），全局一份，
+   20s 内复用缓存；侧栏收起 / 点外面 / Esc 都会把浮层收回去。
+   工作区行可点：展开该工作区下按模型分账的会话；会话行交给 session.select
+   （后端按 cwd 索引打开）。   */
 /* 用量浮层的数据源：当前页签是 FlowLink 工作区时显示**对端**的统计
    （对端的 usages.summary，落在 t.remote.usage 上），否则是本机那份。 */
 function usageData() {
@@ -1091,6 +1092,7 @@ function refreshUsages(force) {
       totals: out.totals || {},
       models: out.models || [],
       sessions: out.sessions || [],
+      workspaces: out.workspaces || [],
       totalSessions: out.total_sessions || 0,
     };
     paintUsageChip();
@@ -1104,6 +1106,35 @@ function usShortModel(n) {
   const s = String(n || '');
   const i = s.indexOf(':');
   return i > 0 ? s.slice(i + 1) : (s || '未知模型');
+}
+/* 按工作区：数据来自 usages.summary 的 workspaces（工作区键 = 会话 id 前缀），
+   每个工作区里按模型分账；点行展开该工作区下的会话。老对端/旧快照没有
+   workspaces 字段时就地按会话前缀聚合，模型归到最后一次使用的那个。 */
+const usageWsOpen = new Set();
+function usageWorkspaces(d) {
+  if (Array.isArray(d.workspaces) && d.workspaces.length) return d.workspaces;
+  const by = new Map();
+  for (const s of (d.sessions || [])) {
+    const ws = s.ws || String(s.id || '').split('-')[0];
+    if (!ws) continue;
+    let w = by.get(ws);
+    if (!w) { w = { ws: ws, cwd: '', sessions: 0, requests: 0, total_tokens: 0, models: [] }; by.set(ws, w); }
+    w.sessions++;
+    w.requests += Number(s.requests || 0);
+    w.total_tokens += Number(s.total_tokens || 0);
+    if (s.model) w.models.push({ name: s.model, requests: s.requests || 0, total_tokens: s.total_tokens || 0 });
+  }
+  return Array.from(by.values()).sort((a, b) => b.total_tokens - a.total_tokens);
+}
+function usageWsCwd(w) {
+  if (w && w.cwd) return w.cwd;
+  const ws = w && w.ws;
+  const known = (S.workspaces || []).find(x => x.ws === ws) ||
+    (S.sessions || []).find(x => (x.ws || x.group) === ws);
+  return (known && known.cwd) || '';
+}
+function usageWsSessions(d, ws) {
+  return (d.sessions || []).filter(s => (s.ws || String(s.id || '').split('-')[0]) === ws);
 }
 function usTile(value, label, wide) {
   const box = el('div', 'us-tile' + (wide ? ' wide' : ''));
@@ -1208,7 +1239,7 @@ function paintUsagePop() {
   if (body) renderUsageBody(body, 12);
   usagePopPlace(usagePop.el, usagePop.anchor); // 内容高度变了，重新贴边
 }
-/* 正文：总览方块 + 模型占比条 + 会话明细（limit = 最多列几条会话） */
+/* 正文：总览方块 + 模型占比条 + 工作区明细（limit = 最多列几个工作区） */
 function renderUsageBody(body, limit) {
   body.replaceChildren();
   const d = usageData();
@@ -1223,7 +1254,7 @@ function renderUsageBody(body, limit) {
   body.appendChild(tiles);
 
   if (!d.models.length && !d.sessions.length) {
-    body.appendChild(el('div', 'up-empty', '还没有用量记录。跑一轮对话后，这里会按模型与会话统计 token 消耗。'));
+    body.appendChild(el('div', 'up-empty', '还没有用量记录。跑一轮对话后，这里会按模型与工作区统计 token 消耗。'));
     return;
   }
 
@@ -1253,29 +1284,74 @@ function renderUsageBody(body, limit) {
     body.appendChild(bars);
   }
 
-  if (d.sessions.length) {
+  const wsList = usageWorkspaces(d);
+  if (wsList.length) {
     const shown = Math.max(1, Number(limit || 40));
     const sec = el('div', 'us-sec');
-    sec.appendChild(el('span', null, '按会话'));
-    sec.appendChild(el('span', 'us-sec-n', d.totalSessions + ' 条'));
+    sec.appendChild(el('span', null, '按工作区'));
+    sec.appendChild(el('span', 'us-sec-n', wsList.length + ' 个'));
     body.appendChild(sec);
-    const list = el('div', 'us-sess');
-    for (const s of d.sessions.slice(0, shown)) {
-      const known = (S.sessions || []).find(x => x.id === s.id);
-      const row = el('button', 'us-srow');
+    const list = el('div', 'us-wss');
+    for (const w of wsList.slice(0, shown)) {
+      const open = usageWsOpen.has(w.ws);
+      const wrap = el('div', 'us-ws');
+      const row = el('button', 'us-wrow' + (open ? ' open' : ''));
       row.type = 'button';
+      row.setAttribute('aria-expanded', open ? 'true' : 'false');
+      const chev = el('span', 'us-w-chev');
+      chev.appendChild(iconEl(open ? 'chevronDown' : 'chevronRight', 'sm'));
+      row.appendChild(chev);
       const main = el('span', 'us-s-main');
-      main.appendChild(el('span', 'us-s-title trunc', (known && known.title) || shortId(s.id)));
-      main.appendChild(el('span', 'us-s-meta trunc',
-        usShortModel(s.model) + ' · ' + (s.requests || 0) + ' 请求'));
+      main.appendChild(el('span', 'us-s-title trunc', baseName(usageWsCwd(w)) || shortId(w.ws)));
+      const mline = el('span', 'us-w-models');
+      for (const m of (w.models || []).slice(0, 3)) {
+        const chip = el('span', 'us-w-chip');
+        chip.appendChild(el('i', null, usShortModel(m.name)));
+        chip.appendChild(el('b', null, fmtTok(m.total_tokens)));
+        chip.title = m.name + ' · ' + fmtTok(m.total_tokens) + ' tokens · ' + (m.requests || 0) + ' 请求';
+        mline.appendChild(chip);
+      }
+      if ((w.models || []).length > 3)
+        mline.appendChild(el('span', 'us-w-chip more', '+' + (w.models.length - 3)));
+      if (!mline.childNodes.length) mline.appendChild(el('span', 'us-s-meta', '暂无模型明细'));
+      main.appendChild(mline);
       row.appendChild(main);
-      row.appendChild(el('span', 'us-s-val', fmtTok(s.total_tokens)));
-      row.title = s.id + '  ·  点击切换到这个会话';
-      row.onclick = () => openUsageSession(s);
-      list.appendChild(row);
+      const right = el('span', 'us-w-right');
+      right.appendChild(el('span', 'us-s-val', fmtTok(w.total_tokens)));
+      right.appendChild(el('span', 'us-s-meta', (w.sessions || 0) + ' 会话 · ' + (w.requests || 0) + ' 请求'));
+      row.appendChild(right);
+      row.title = (usageWsCwd(w) || w.ws) + '  ·  点击展开/收起会话';
+      row.onclick = () => {
+        if (usageWsOpen.has(w.ws)) usageWsOpen.delete(w.ws); else usageWsOpen.add(w.ws);
+        paintUsagePop();
+      };
+      wrap.appendChild(row);
+      if (open) {
+        const sessBox = el('div', 'us-w-sess');
+        const mine = usageWsSessions(d, w.ws);
+        for (const s of mine.slice(0, 30)) {
+          const known = (S.sessions || []).find(x => x.id === s.id);
+          const srow = el('button', 'us-srow');
+          srow.type = 'button';
+          const smain = el('span', 'us-s-main');
+          smain.appendChild(el('span', 'us-s-title trunc', (known && known.title) || shortId(s.id)));
+          smain.appendChild(el('span', 'us-s-meta trunc',
+            usShortModel(s.model) + ' · ' + (s.requests || 0) + ' 请求'));
+          srow.appendChild(smain);
+          srow.appendChild(el('span', 'us-s-val', fmtTok(s.total_tokens)));
+          srow.title = s.id + '  ·  点击切换到这个会话';
+          srow.onclick = () => openUsageSession(s);
+          sessBox.appendChild(srow);
+        }
+        if (!mine.length) sessBox.appendChild(el('div', 'us-more', '这个工作区还没有会话明细'));
+        if (mine.length > 30)
+          sessBox.appendChild(el('div', 'us-more', '另有 ' + (mine.length - 30) + ' 条会话未列出'));
+        wrap.appendChild(sessBox);
+      }
+      list.appendChild(wrap);
     }
-    if (d.sessions.length > shown)
-      list.appendChild(el('div', 'us-more', '另有 ' + (d.sessions.length - shown) + ' 条会话未列出'));
+    if (wsList.length > shown)
+      list.appendChild(el('div', 'us-more', '另有 ' + (wsList.length - shown) + ' 个工作区未列出'));
     body.appendChild(list);
   }
 }
@@ -1284,7 +1360,7 @@ function renderDockUsages(body) { renderUsageBody(body, 40); }
 // 点会话行 → 切过去（后端按 cwd 索引打开所属工作区；跨工作区也可以）
 function openUsageSession(s) {
   if (!s || !s.id) return;
-  const ws = String(s.id).split('-')[0];
+  const ws = s.ws || String(s.id).split('-')[0];
   const t = S.tabs.get(ws);
   if (t && t.session === s.id) { toast('已经在这个会话里', 'ok'); return; }
   cmd('session.select', { ws: ws, id: s.id }).then(out => {

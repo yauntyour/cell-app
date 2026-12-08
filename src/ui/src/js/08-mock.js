@@ -512,11 +512,28 @@ const Mock = {
             { name: 'llama.cpp:qwen3-coder', requests: 13, messages: 14, input_tokens: 160000, output_tokens: 23000, total_tokens: 183000 },
           ],
           sessions: [
-            { id: 'sms0001-1-mock', model: 'deepseek-anthropic:deepseek-flash', requests: 196, messages: 612, input_tokens: 3820000, output_tokens: 421000, total_tokens: 4241000 },
-            { id: 'sms0001-2-mock', model: 'deepseek-anthropic:deepseek-flash', requests: 128, messages: 402, input_tokens: 2410000, output_tokens: 268000, total_tokens: 2678000 },
-            { id: 'sms0002-1-mock', model: 'deepseek-chat:deepseek-chat', requests: 71, messages: 118, input_tokens: 1050000, output_tokens: 128000, total_tokens: 1178000 },
-            { id: 'sms0001-3-mock', model: 'deepseek-anthropic:deepseek-flash', requests: 78, messages: 174, input_tokens: 980000, output_tokens: 123000, total_tokens: 1103000 },
-            { id: 'sms0002-2-mock', model: 'llama.cpp:qwen3-coder', requests: 13, messages: 14, input_tokens: 160000, output_tokens: 23000, total_tokens: 183000 },
+            { id: 'sms0001-1-mock', ws: 'sms0001', model: 'deepseek-anthropic:deepseek-flash', requests: 196, messages: 612, input_tokens: 3820000, output_tokens: 421000, total_tokens: 4241000 },
+            { id: 'sms0001-2-mock', ws: 'sms0001', model: 'deepseek-anthropic:deepseek-flash', requests: 128, messages: 402, input_tokens: 2410000, output_tokens: 268000, total_tokens: 2678000 },
+            { id: 'sms0002-1-mock', ws: 'sms0002', model: 'deepseek-chat:deepseek-chat', requests: 71, messages: 118, input_tokens: 1050000, output_tokens: 128000, total_tokens: 1178000 },
+            { id: 'sms0001-3-mock', ws: 'sms0001', model: 'deepseek-anthropic:deepseek-flash', requests: 78, messages: 174, input_tokens: 980000, output_tokens: 123000, total_tokens: 1103000 },
+            { id: 'sms0002-2-mock', ws: 'sms0002', model: 'llama.cpp:qwen3-coder', requests: 13, messages: 14, input_tokens: 160000, output_tokens: 23000, total_tokens: 183000 },
+          ],
+          workspaces: [
+            {
+              ws: 'sms0001', cwd: 'C:\\demo\\alpha', sessions: 3, requests: 402, messages: 1188,
+              input_tokens: 7210000, output_tokens: 812000, total_tokens: 8022000,
+              models: [
+                { name: 'deepseek-anthropic:deepseek-flash', requests: 402, messages: 1188, input_tokens: 7210000, output_tokens: 812000, total_tokens: 8022000 },
+              ],
+            },
+            {
+              ws: 'sms0002', cwd: 'C:\\demo\\beta', sessions: 2, requests: 84, messages: 132,
+              input_tokens: 1210000, output_tokens: 151000, total_tokens: 1361000,
+              models: [
+                { name: 'deepseek-chat:deepseek-chat', requests: 71, messages: 118, input_tokens: 1050000, output_tokens: 128000, total_tokens: 1178000 },
+                { name: 'llama.cpp:qwen3-coder', requests: 13, messages: 14, input_tokens: 160000, output_tokens: 23000, total_tokens: 183000 },
+              ],
+            },
           ],
           total_sessions: 5,
         });

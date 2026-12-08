@@ -313,6 +313,28 @@
   font-variant-numeric:tabular-nums}
 .us-more{padding:6px 2px 0;font-size:11px;color:var(--fg4)}
 
+/* 按工作区：工作区行（可展开）→ 组内的会话行缩进挂在左侧竖线下 */
+.us-wss{display:flex;flex-direction:column;gap:6px}
+.us-ws{display:flex;flex-direction:column;gap:6px;min-width:0}
+.us-wrow{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;text-align:left;
+  background:var(--elev-1);border:1px solid var(--line);border-radius:var(--radius-s);
+  transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.us-wrow:hover{background:var(--elev-2);border-color:var(--line2)}
+.us-wrow:focus-visible{outline:none;border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--accent-soft)}
+.us-w-chev{flex:none;display:inline-flex;color:var(--fg4)}
+.us-wrow.open .us-w-chev{color:var(--fg3)}
+.us-w-models{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.us-w-chip{display:inline-flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;
+  max-width:46%;padding:1px 6px;border-radius:99px;background:var(--raise);
+  font-family:var(--mono);font-size:9.5px;color:var(--fg3);white-space:nowrap}
+.us-w-chip i{min-width:0;overflow:hidden;text-overflow:ellipsis;font-style:normal;color:var(--fg2)}
+.us-w-chip b{flex:none;font-weight:500;color:var(--fg4);font-variant-numeric:tabular-nums}
+.us-w-chip.more{max-width:none;color:var(--fg4)}
+.us-w-right{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.us-w-sess{display:flex;flex-direction:column;gap:6px;margin-left:16px;padding-left:8px;
+  border-left:1px solid var(--line)}
+
 /* 浮层里同一套积木更紧凑一档（340px 宽，别显得空） */
 .usage-pop .us-tiles{gap:6px;margin-bottom:14px}
 .usage-pop .us-tile{padding:7px 9px}
@@ -321,6 +343,7 @@
 .usage-pop .us-tile.wide .us-v{font-size:22px;letter-spacing:-.4px}
 .usage-pop .us-bars{gap:9px;margin-bottom:14px}
 .usage-pop .us-srow{padding:7px 9px}
+.usage-pop .us-wrow{padding:7px 9px}
 
 /* ---- 6b.10 本会话用量（会话顶栏 chip 的浮层） ----------------------
    与 6b.9 同一套方块积木，窄一档（268px）：一块宽的「合计 tokens」+

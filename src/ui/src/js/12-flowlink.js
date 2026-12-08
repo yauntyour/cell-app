@@ -2451,6 +2451,7 @@ async function flRefreshRemoteUsage(t, force) {
       totals: out.totals || {},
       models: out.models || [],
       sessions: out.sessions || [],
+      workspaces: out.workspaces || [],
       totalSessions: out.total_sessions || (out.sessions || []).length,
     };
     t.remote.usage = snap;

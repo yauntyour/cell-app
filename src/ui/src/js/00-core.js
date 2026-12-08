@@ -44,7 +44,7 @@ const COMMANDS = [
   { name: '/compact', usage: '/compact [auto on|off]', desc: '立即压缩当前上下文（对齐 CLI）；auto on|off 开关自动压缩', ctx: 'compact' },
   { name: '/skills', usage: '/skills', desc: '列出可用技能（.cell/skills）', run: t => listSkills(t) },
   { name: '/skill', usage: '/skill <name>', desc: '把技能正文注入当前会话（对齐 CLI）', ctx: 'skills' },
-  { name: '/usages', usage: '/usages', desc: '展开左侧栏的用量统计（总览 / 按模型 / 按会话）', run: () => openUsagePop(true) },
+  { name: '/usages', usage: '/usages', desc: '展开左侧栏的用量统计（总览 / 按模型 / 按工作区）', run: () => openUsagePop(true) },
   { name: '/stop', usage: '/stop', desc: '停止当前工作区正在跑的回合', run: t => cmd('stop', { ws: S.active }) },
   { name: '/teamwork', usage: '/teamwork [run|resume|stop] <id>', desc: '列出/运行/恢复团队任务', ctx: 'teamwork' },
   { name: '/notice', usage: '/notice', desc: '查看通知列表', run: () => { openDock('notices'); refreshNotices(S.active); } },

@@ -5239,7 +5239,7 @@ namespace app
                         {
                             if (!v.is_object())
                                 continue;
-                            sessions.push_back({{"id", k}, {"model", v.value("model", "")},
+                            sessions.push_back({{"id", k}, {"ws", cell::session_prefix(k)}, {"model", v.value("model", "")},
                                                 {"requests", geti(v, "requests")},
                                                 {"messages", geti(v, "messages")},
                                                 {"input_tokens", geti(v, "input_tokens")},
@@ -5253,9 +5253,71 @@ namespace app
                     { return a.value("total_tokens", 0LL) > b.value("total_tokens", 0LL); };
                     std::sort(models.begin(), models.end(), by_tokens);
                     std::sort(sessions.begin(), sessions.end(), by_tokens);
+
+                    // 按工作区聚合：会话 id 的前缀就是工作区键，工作区里再按模型
+                    // 分账。新记录带 models 明细（一个会话换过模型也各记各的）；
+                    // 老记录只有最后一次使用的 model，整条会话归到它名下。
+                    std::map<std::string, nlohmann::json> ws_agg;
+                    auto add_into = [&](nlohmann::json &rec, const nlohmann::json &src)
+                    {
+                        for (const char *k : {"requests", "messages", "input_tokens", "output_tokens",
+                                              "total_tokens", "input_chars", "output_chars"})
+                            rec[k] = geti(rec, k) + geti(src, k);
+                    };
+                    if (j.contains("sessions") && j["sessions"].is_object())
+                        for (auto &[k, v] : j["sessions"].items())
+                        {
+                            if (!v.is_object())
+                                continue;
+                            const std::string ws = cell::session_prefix(k);
+                            auto it = ws_agg.find(ws);
+                            if (it == ws_agg.end())
+                            {
+                                nlohmann::json rec = {{"ws", ws},
+                                                      {"cwd", cell::cwd_for_key(ws)},
+                                                      {"sessions", 0},
+                                                      {"models", nlohmann::json::object()}};
+                                it = ws_agg.emplace(ws, std::move(rec)).first;
+                            }
+                            nlohmann::json &w = it->second;
+                            w["sessions"] = w["sessions"].get<long long>() + 1;
+                            add_into(w, v);
+                            if (v.contains("models") && v["models"].is_object() && !v["models"].empty())
+                            {
+                                for (auto &[mn, mv] : v["models"].items())
+                                {
+                                    if (!mv.is_object())
+                                        continue;
+                                    add_into(w["models"][mn], mv);
+                                }
+                            }
+                            else
+                            {
+                                const std::string mn = v.value("model", "");
+                                if (!mn.empty())
+                                    add_into(w["models"][mn], v);
+                            }
+                        }
+                    nlohmann::json workspaces = nlohmann::json::array();
+                    for (auto &[ws, w] : ws_agg)
+                    {
+                        nlohmann::json marr = nlohmann::json::array();
+                        for (auto &[mn, mv] : w["models"].items())
+                        {
+                            nlohmann::json m = {{"name", mn}};
+                            add_into(m, mv);
+                            marr.push_back(std::move(m));
+                        }
+                        std::sort(marr.begin(), marr.end(), by_tokens);
+                        w["models"] = std::move(marr);
+                        workspaces.push_back(std::move(w));
+                    }
+                    std::sort(workspaces.begin(), workspaces.end(), by_tokens);
+
                     nlohmann::json r = ok();
                     r["models"] = models;
                     r["sessions"] = sessions;
+                    r["workspaces"] = workspaces;
                     r["total_sessions"] = (long long)sessions.size();
                     r["totals"] = totals;
                     return r;
