@@ -2432,6 +2432,9 @@ function detailEntries(e, idx, sid) {
   if (!e) return out;
   if (e.kind === 'summary') { out.push(Object.assign({}, base, { role: 'summary', text: e.text, collapsed: true })); return out; }
   if (e.kind === 'user') { out.push(Object.assign({}, base, { role: 'user', text: e.text })); return out; }
+  // 已投递的通知在转录里是 user 角色 + notice 记录：仍按通知卡渲染（可去重、
+  // 可回复），不变成用户气泡
+  if (e.kind === 'notice') { out.push(Object.assign({}, base, { role: 'notice', text: e.text || '', notice: e.notice || {} })); return out; }
   if (e.kind === 'reasoning') { out.push(Object.assign({}, base, { role: 'reason', text: e.text, collapsed: true })); return out; }
   if (e.kind === 'round') {
     out.push(Object.assign({}, base, {

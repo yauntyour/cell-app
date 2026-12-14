@@ -83,16 +83,106 @@
 
 - current: 当前分支名（detached 时为空字符串）；local: 本地分支名列表（字典序）
 
-### git.log {cwd?, limit?=5}
+### git.log {cwd?, limit?=20, skip?=0}
 
 ~~~
--> {ok, commits:[{hash,short,subject,author,time,rel}]}
+-> {ok, commits:[{hash,short,subject,author,email,time,rel,parents:[sha],refs:[name]}], skip}
 ~~~
 
-- limit 取值 1..100
+- limit 取值 1..500（默认 20）；skip 跳过前 N 条（分页：面板请求 limit+1 判断还有没有更多）
 - hash: 完整 sha；short: 前 10 位；time: UTC ISO 8601（YYYY-MM-DDTHH:MM:SSZ）；
   rel: 中文相对时间（刚刚 / N 分钟前 / N 小时前 / N 天前 / N 个月前 / N 年前）
+- refs: 指向该提交的本地分支 / 远端跟踪分支 / 标签短名（如 main、origin/main、v1.2）
 - 空仓库（还没有 commit）返回 {"ok":true,"commits":[]}
+
+### git.show {cwd?, hash, path?, patch?}
+
+~~~
+-> {ok, hash, short, author, email, time, rel, subject, body, parents:[sha], refs:[name],
+    files:[{path,status,add,del,binary}], patch?, truncated?, binary?}
+~~~
+
+- hash: 4..40 位十六进制 sha（不接受任意 revision 文本）
+- 缺省只返回元信息与逐文件统计（合并提交可能没有逐文件差异）
+- path: 仓库根相对或绝对路径，必须留在仓库内 → 额外返回该文件在这次提交里的 patch
+- patch=true: 返回整次提交的 unified diff（上限 256 KiB，truncated:true；二进制 binary:true）
+- body: 完整提交信息（raw 的 4 空格缩进已去掉）
+
+### git.stage {cwd?, paths? | path?, all?}
+
+~~~
+-> {ok, count}
+~~~
+
+- paths: 仓库根相对或绝对路径数组；path: 单个路径；all=true: 全部改动
+- 等价于 `git add -A -- <paths>`；每个路径都做 canonical 校验，越界返回
+  "path escapes the repository: ..."
+
+### git.unstage {cwd?, paths? | path?, all?}
+
+~~~
+-> {ok, count}
+~~~
+
+- 等价于 `git restore --staged -- <paths>`（老版本 git 退到 `git reset -q HEAD --`；
+  空仓库没有 HEAD 时用 `git rm --cached`）
+
+### git.discard {cwd?, paths? | path?, all?}
+
+~~~
+-> {ok, paths:[...]}
+~~~
+
+- 已跟踪文件：`git restore --worktree --`（老版本退到 `git checkout --`）
+- 未跟踪文件：`git clean -f --`（all=true 时 `clean -fd`）
+- **不可恢复**：面板在调用前会弹确认框
+
+### git.commit {cwd?, message, all?, amend?}
+
+~~~
+-> {ok, hash?, short?, subject?, output}
+~~~
+
+- message 必填（去掉首尾空白后为空 → "commit message is empty"）；支持多行
+- all=true: 先 `git add -A` 再提交；amend=true: `git commit --amend`
+- 提交信息经临时文件传给 `git commit -F`（cmd.exe 会改写引号、%…%、换行）
+- 钩子（pre-commit/commit-msg）照常运行，失败原样返回；不跳过任何钩子
+
+### git.checkout {cwd?, branch, create?}
+
+~~~
+-> {ok, branch, created}
+~~~
+
+- branch 走严格白名单（同 worktree.add）；create=true 时 `git checkout -b`
+- 工作区有冲突改动时 git 自己会拒绝，错误原文返回
+
+### git.fetch {cwd?, remote?}
+
+~~~
+-> {ok, output}
+~~~
+
+- `git fetch --prune [remote]`；remote 白名单（A-Z a-z 0-9 . _ -，≤64）
+- 网络命令设置 `GIT_TERMINAL_PROMPT=0`：不会卡在凭据提示上，失败立即返回
+
+### git.pull {cwd?, remote?, branch?}
+
+~~~
+-> {ok, output}
+~~~
+
+- `git pull --no-edit [remote [branch]]`（非交互，冲突时返回 git 的错误原文）
+
+### git.push {cwd?, remote?="origin", branch?, set_upstream?}
+
+~~~
+-> {ok, output}
+~~~
+
+- 缺省 `git push`（用已有 upstream）；set_upstream=true 时 `git push -u <remote> <branch>`
+- 没有 upstream 时 git 的报错会返回给前端，面板据此提示"推送并设置上游"
+- 网络命令同 fetch：`GIT_TERMINAL_PROMPT=0`
 
 ### git.numstat {cwd?}
 
@@ -253,6 +343,9 @@ tasks: [{id, tid, cmd, wd, session, running, killed, exit, elapsed, tail}]
   内容以 `TERMINATED BY THE USER` 开头，附退出码与终止前的输出尾巴），模型下一
   轮就会看到「这条后台任务是被用户停掉的，不要再等它、也不要擅自重跑」。
   正常退出仍走原来的 `from=bg-task`、`topic=background-task-finished`
+- notice 以 **user 角色消息**注入转录（带 `notice` 记录字段，UI 仍渲染成通知卡）：
+  回合跑到一半时在下一个轮次边界送达；会话空闲时通知会**自动唤醒**一轮，让模型
+  继续处理后台任务的结果（桌面壳的 notice watcher 负责排唤醒回合）
 - 通知**在 `kill` 返回之前**就已写进会话的待投队列：用户停掉任务后立刻发下一条消息，
   那一回合也能拿到这条 notice（不会漏到再下一轮）
 - 快照里的 `killed:true` 表示该任务是用户终止的（面板据此显示「已终止」而不是退出码）
@@ -283,10 +376,14 @@ POST /api/cmd/tool.cancel   {"call":"c7"}
 ## 安全约定
 - fs.*：路径先 canonical（跟随 symlink/junction）再做 cwd 前缀校验；".." 或绝对路径越界返回
   "path escapes the workspace: ..."
-- git.*：分支名严格白名单；所有交给 shell 的参数都会加引号；git.diff 的 path 必须留在仓库内
-- 所有子进程都有超时与进程树清理；输出有硬上限，事件流不会被超大输出拖死
-- 这些命令只读为主；git.worktree.add/remove、git.init、term.exec 会写文件系统（文件面板/终端
-  是用户显式操作），命令总线本身仍受 loopback Host/Origin 校验保护（同其它命令）
+- git.*：分支/远端名严格白名单；所有交给 shell 的参数都会加引号；git.diff 的 path 与
+  git.stage/unstage/discard/show 的 paths 都必须留在仓库内；提交信息经临时文件传给
+  `git commit -F`（cmd.exe 会改写引号、%…%、换行），钩子照常运行、不跳过
+- 所有子进程都有超时与进程树清理；输出有硬上限，事件流不会被超大输出拖死；网络命令
+  （fetch/pull/push）设置 `GIT_TERMINAL_PROMPT=0`，不会卡在凭据提示上
+- 这些命令只读为主；git.worktree.add/remove、git.init、git.stage/unstage/discard/commit/
+  checkout、git.fetch/pull/push、term.exec 会写文件系统或访问网络（文件面板 / 终端 / Git
+  面板的用户显式操作），命令总线本身仍受 loopback Host/Origin 校验保护（同其它命令）
 - term.open/input/resize/close 会启动并驱动一个**真实 shell 进程**（权限与用户终端相同）：
   仍只对 loopback + 同源客户端开放；应用退出时所有会话被统一关闭（`app::term::shutdown_all`）
 

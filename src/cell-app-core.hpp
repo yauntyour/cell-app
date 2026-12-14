@@ -397,6 +397,11 @@ namespace app
             // queued by auto-continue rather than by the user: it counts against
             // the chain cap, and a user message resets that chain
             bool auto_continue = false;
+            // a wake-up turn spawned by a notice arrival: it carries no user
+            // text — the engine injects the pending notices as user-role
+            // messages at the start, and a turn whose queue is already empty
+            // is skipped without spending a request
+            bool notice_wake = false;
         };
         std::mutex qmx;
         std::condition_variable qcv;
@@ -438,6 +443,23 @@ namespace app
                 return;
             std::lock_guard<std::mutex> lk(qmx);
             turns.push_back({std::move(text), resume, auto_continue});
+            qcv.notify_all();
+        }
+        // Wake the agent loop for notice delivery: the pending notices become
+        // the turn's user-role messages, so the task carries no text. One wake
+        // is enough per burst — the first turn drains every queued notice and a
+        // stale wake no-ops (the worker checks the queue before starting it).
+        void queue_notice_wake()
+        {
+            std::lock_guard<std::mutex> lk(qmx);
+            if (quit)
+                return;
+            for (auto &t : turns)
+                if (t.notice_wake)
+                    return;
+            turn_task task;
+            task.notice_wake = true;
+            turns.push_back(std::move(task));
             qcv.notify_all();
         }
         // "Interject": text handed to the running turn at its next round boundary
@@ -1170,6 +1192,8 @@ namespace app
                 "notice.list", "skills.list",
                 "git.init", "git.status", "git.log", "git.diff", "git.numstat",
                 "git.branches", "git.worktrees", "git.worktree.add", "git.worktree.remove",
+                "git.show", "git.stage", "git.unstage", "git.discard", "git.commit",
+                "git.checkout", "git.fetch", "git.pull", "git.push",
                 "fs.list", "fs.read", "fs.find",
                 "term.open", "term.input", "term.resize", "term.close", "term.list", "term.exec",
             };
@@ -1933,11 +1957,13 @@ namespace app
         }
         // ---- cross-session notice watcher --------------------------------
         // An idle GUI session must see notices that other sessions (another
-        // workspace, another process, the CLI) send it, without waiting for a
-        // turn. The watcher peeks the current session of every open workspace
-        // every ~0.7s and posts a live "notice" event for ids it has not
-        // reported yet. It never consumes (the turn drain still injects), so
-        // delivery stays exactly-once; the frontend dedups by notice id.
+        // workspace, another process, the CLI) send it, without waiting for
+        // a turn. The watcher peeks the current session of every open
+        // workspace every ~0.7s, posts a live "notice" event for ids it has
+        // not reported yet, and wakes the workspace's agent loop so the
+        // notice is actually acted on. It never consumes (the turn drain
+        // injects), so delivery stays exactly-once; the frontend dedups by
+        // notice id.
         std::thread notice_watcher;
         std::mutex notice_wmx;
         std::condition_variable notice_wcv;
@@ -1989,6 +2015,7 @@ namespace app
                 }
                 for (auto &[ws, sid] : targets)
                 {
+                    bool wake = false;
                     for (auto &m : cell::notice::peek(sid))
                     {
                         bool fresh = false;
@@ -2006,6 +2033,8 @@ namespace app
                         // notices that existed at boot arrive via notice.list,
                         // not as live events
                         if (fresh && notice_primed)
+                        {
+                            wake = true;
                             bus.post({{"t", "notice"},
                                       {"ws", ws},
                                       {"d", cell::notice::render(m)},
@@ -2016,10 +2045,42 @@ namespace app
                                       {"body", m.body},
                                       {"created_at", m.created_at},
                                       {"live", true}});
+                        }
                     }
+                    // A notice is a user-role message: wake the agent loop so
+                    // it acts on it (a turn that is already running picks
+                    // notices up at its own round boundaries; a wake left over
+                    // when the queue is empty by then no-ops in the worker).
+                    if (wake)
+                        request_notice_wake(ws);
                 }
                 notice_primed = true;
             }
+        }
+        // Queue one wake-up turn for a workspace. Lock order: cmd_mx (released
+        // before anything below) then ctx_life_mx -> ctx_mx -> qmx, matching
+        // the rest of the class — never call this while holding ctx_life_mx or
+        // qmx.
+        void request_notice_wake(const std::string &ws)
+        {
+            if (shutting_down.load())
+                return;
+            {
+                std::lock_guard<std::mutex> lk(cmd_mx);
+                // a wake spends a model request: never with nothing to run it
+                if (!cfg.current_provider_entry() || cfg.current_model.empty())
+                    return;
+            }
+            std::lock_guard<std::mutex> life(ctx_life_mx);
+            workspace_ctx *c = nullptr;
+            {
+                std::lock_guard<std::mutex> lk(ctx_mx);
+                auto it = ctxs.find(ws);
+                if (it == ctxs.end())
+                    return;
+                c = it->second.get();
+            }
+            c->queue_notice_wake();
         }
 
         // ---- background tasks (exec with background=true) ------------------
@@ -2442,6 +2503,8 @@ namespace app
                 bool resume = false;
                 bool auto_turn = false;
                 bool compact_task = false;
+                bool notice_wake = false;
+                bool skip_wake = false;
                 {
                     std::unique_lock<std::mutex> lk(ctx.qmx);
                     ctx.qcv.wait(lk, [&]
@@ -2462,15 +2525,40 @@ namespace app
                         text = std::move(task.text);
                         resume = task.resume;
                         auto_turn = task.auto_continue;
+                        notice_wake = task.notice_wake;
                         if (!auto_turn)
                             auto_chain = 0;
+                        // a wake-up turn whose notices a running turn (or
+                        // another reader) already delivered must not spend a
+                        // request on an empty transcript; hmx keeps the session
+                        // id read safe against a concurrent switch
+                        if (notice_wake)
+                        {
+                            std::lock_guard<std::mutex> hlk(ctx.hmx);
+                            try
+                            {
+                                skip_wake = !ctx.eng->has_pending_notices();
+                            }
+                            catch (const std::exception &e)
+                            {
+                                log.warn("notice", std::format("wake pre-check failed ws={}: {}", ctx.cwd_key, e.what()));
+                            }
+                        }
                     }
-                    // flip busy under BOTH qmx and hmx: qmx makes the settings
-                    // activity check (busy || queued, under qmx) unable to miss a
-                    // turn that is about to read the config; hmx keeps the
-                    // history snapshot in build_state_for safe
-                    std::lock_guard<std::mutex> hlk(ctx.hmx);
-                    ctx.busy.store(true);
+                    if (!skip_wake)
+                    {
+                        // flip busy under BOTH qmx and hmx: qmx makes the settings
+                        // activity check (busy || queued, under qmx) unable to miss a
+                        // turn that is about to read the config; hmx keeps the
+                        // history snapshot in build_state_for safe
+                        std::lock_guard<std::mutex> hlk(ctx.hmx);
+                        ctx.busy.store(true);
+                    }
+                }
+                if (skip_wake)
+                {
+                    log.debug("notice", std::format("wake turn skipped (no pending notices) ws={}", ctx.cwd_key));
+                    continue;
                 }
                 ctx.stop.store(false);
                 auto ev = make_events(ctx);
@@ -2789,6 +2877,10 @@ namespace app
             {
                 if (!m.is_object())
                     continue;
+                // delivered notices are cards, not user lines: the detail view
+                // (history_entries) renders them, the preview stays plain text
+                if (m.contains("notice") && m["notice"].is_object())
+                    continue;
                 std::string text = cell::chat::message_display_text(m);
                 if (text.empty())
                     continue;
@@ -2883,7 +2975,7 @@ namespace app
         }
 
         // shape a whole transcript into ordered UI entries: user/assistant
-        // text, system notices, and tool calls paired with their results
+        // text, delivered notices, and tool calls paired with their results
         static nlohmann::json history_entries(const nlohmann::json &messages)
         {
             nlohmann::json out = nlohmann::json::array();
@@ -2893,6 +2985,18 @@ namespace app
                 if (!m.is_object())
                     continue;
                 std::string role = m.value("role", "");
+                // a delivered notice rides as a user-role message plus its raw
+                // record (see runner::inject_notices): render it as a notice
+                // card, not a user bubble
+                if (role == "user" && m.contains("notice") && m["notice"].is_object())
+                {
+                    const auto &n = m["notice"];
+                    std::string body = n.contains("body") && n["body"].is_string()
+                                           ? n["body"].get<std::string>()
+                                           : content_text(m);
+                    out.push_back({{"role", "notice"}, {"kind", "notice"}, {"notice", n}, {"text", elide(body)}});
+                    continue;
+                }
                 if (role == "system")
                 {
                     std::string text = content_text(m);
@@ -3222,6 +3326,9 @@ namespace app
                 std::string role = m.value("role", "");
                 if (role != "user" && role != "assistant")
                     continue;
+                // 已投递的通知不是会话内容（也不是“会话目标”）
+                if (m.contains("notice") && m["notice"].is_object())
+                    continue;
                 std::string text = cell::chat::message_display_text(m);
                 if (text.empty())
                     text = content_text(m);
@@ -3375,6 +3482,9 @@ namespace app
             {
                 auto j = nlohmann::json::parse(line, nullptr, false);
                 if (!j.is_object() || j.value("role", "") != "user")
+                    continue;
+                // a delivered notice is not what the session is about
+                if (j.contains("notice") && j["notice"].is_object())
                     continue;
                 std::string text = cell::chat::message_display_text(j);
                 if (text.empty())

@@ -188,6 +188,75 @@
 .gch-stat .add{color:var(--add,#3fb950)}
 .gch-stat .del{color:var(--del,#f85149)}
 
+/* 行内操作（暂存 / 丢弃）：悬停或键盘聚焦时出现，平时让路径占满 */
+.gch-acts{display:inline-flex;gap:1px;flex:none;opacity:0;
+  transition:opacity var(--dur) var(--ease)}
+.gp-change:hover .gch-acts,.gp-change:focus-within .gch-acts{opacity:1}
+.gch-act{padding:1px;width:20px;height:20px;min-width:20px;color:var(--fg3)}
+.gch-act .uico{width:13px;height:13px}
+.gch-act.on{color:var(--ok,#3fb950)}
+.gch-act.danger:hover{color:var(--del,#f85149)}
+.gp-sec-acts{display:inline-flex;gap:1px;flex:none}
+
+/* 分支切换入口（头部） */
+.gp-branch-btn{display:inline-flex;align-items:center;gap:2px;min-width:0;
+  background:transparent;border:none;padding:0;cursor:pointer;color:inherit}
+.gp-branch-btn:hover .gp-branch{color:var(--accent)}
+.gp-branch-chev{display:inline-flex;color:var(--fg4);flex:none}
+.gp-branch-chev .uico{width:12px;height:12px}
+
+/* 提交框：草稿在 PNL.git.msg，重绘不丢 */
+.gp-commit-sec{margin-bottom:16px}
+.gp-commit-form{display:flex;flex-direction:column;gap:6px}
+.gp-commit-msg{width:100%;min-height:58px;max-height:220px;resize:vertical;box-sizing:border-box;
+  padding:7px 9px;border-radius:var(--radius-s);border:1px solid var(--line);background:var(--elev-1);
+  color:var(--fg);font:inherit;font-size:12px;line-height:1.55}
+.gp-commit-msg:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.gp-commit-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.gp-ck{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--fg3);
+  cursor:pointer;user-select:none}
+.gp-ck input{width:13px;height:13px;margin:0;accent-color:var(--accent)}
+.gp-commit-hint{font-size:10.5px;color:var(--fg4);font-variant-numeric:tabular-nums}
+.gp-commit-btn{padding:4px 12px}
+.gp-commit-btn:disabled{opacity:.45}
+.gp-more-commits{margin-top:8px;width:100%}
+
+/* 提交历史：行是按钮（点击看提交内容） */
+button.gp-commit{width:100%;background:transparent;border:none;
+  border-top:1px solid var(--line-soft,var(--line));font:inherit;cursor:pointer;
+  text-align:left;color:inherit}
+button.gp-commit:first-child{border-top:none}
+button.gp-commit:hover{background:var(--raise)}
+button.gp-commit:focus-visible{outline:2px solid var(--accent-soft);outline-offset:-2px}
+.gcommit-ref{height:15px;padding:0 5px;font-size:9.5px;flex:none;max-width:96px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 提交详情浮层（复用文件预览的 .fpv-* 外壳） */
+.gp-cd .fpv-body{padding:12px 14px 18px}
+.gp-cd-refs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.gp-cd-msg{margin:0 0 12px;padding:9px 11px;background:var(--elev-1);border:1px solid var(--line);
+  border-radius:var(--radius-s);white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
+  font-size:11.5px;line-height:1.65;color:var(--fg2);max-height:200px;overflow:auto}
+.gp-cd-files{margin-bottom:14px}
+.gp-cd-sub{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-width:0}
+.gp-cd-sub-label{font-size:11px;color:var(--fg3);min-width:0;font-family:var(--mono)}
+
+/* 分支切换弹窗 */
+.gp-branch-dlg{display:flex;flex-direction:column;gap:10px}
+.gp-branch-list{display:flex;flex-direction:column;border:1px solid var(--line);
+  border-radius:var(--radius-s);overflow:hidden;max-height:260px;overflow-y:auto}
+.gp-branch-row{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;
+  background:transparent;border:none;border-top:1px solid var(--line-soft,var(--line));
+  text-align:left;cursor:pointer;color:var(--fg2);font:inherit}
+.gp-branch-row:first-child{border-top:none}
+.gp-branch-row:hover{background:var(--raise)}
+.gp-branch-row.on{background:var(--accent-soft)}
+.gp-branch-ico{display:inline-flex;color:var(--fg3);flex:none}
+.gp-branch-ico .uico{width:13px;height:13px}
+.gp-branch-name{flex:1;min-width:0;font-size:12px}
+.gp-branch-new{display:flex;gap:7px}
+.gp-branch-input{flex:1;min-width:0;font-family:var(--mono);font-size:12px}
+
 .gp-clean{display:flex;align-items:center;gap:8px;padding:14px 12px;border:1px dashed var(--line2);
   border-radius:var(--radius,10px);color:var(--fg3);font-size:12px;background:var(--bg2)}
 .gp-clean-ico{display:inline-flex;color:var(--ok,#3fb950)}
@@ -396,6 +465,7 @@
   overflow:hidden;animation:pnlPop 170ms var(--ease)}
 .fpv-head{display:flex;align-items:center;gap:10px;flex:none;padding:11px 12px 11px 14px;
   border-bottom:1px solid var(--line);min-width:0}
+.fpv-back{flex:none;margin:0 -2px 0 -4px}
 .fpv-ico{display:flex;align-items:center;justify-content:center;width:30px;height:30px;
   flex:none;border-radius:8px;background:var(--accent-soft);color:var(--accent,#6c7cff)}
 .fpv-ico .uico{width:16px;height:16px}

@@ -245,7 +245,13 @@ notice.clear {ws?}                  notice.send {ws?, session?, body, from?, top
 git.status {cwd?}                   git.worktrees {cwd?}
 git.worktree.add {cwd?, branch, base?, path?, create_branch?}
 git.worktree.remove {cwd?, path, force?}
-git.branches {cwd?}                 git.log {cwd?, limit?}
+git.branches {cwd?}                 git.log {cwd?, limit?, skip?}
+git.show {cwd?, hash, path?, patch?}
+git.stage {cwd?, paths?|all?}       git.unstage {cwd?, paths?|all?}
+git.discard {cwd?, paths?|all?}     git.commit {cwd?, message, all?, amend?}
+git.checkout {cwd?, branch, create?}
+git.fetch {cwd?, remote?}           git.pull {cwd?, remote?, branch?}
+git.push {cwd?, remote?, branch?, set_upstream?}
 git.numstat {cwd?}                  git.diff {cwd?, path?, staged?}
 git.init {cwd?}                     fs.list {cwd?, path?}
 fs.read {cwd?, path}                fs.find {cwd?, q, limit?}
@@ -406,8 +412,12 @@ generous whitespace. All tokens live in `src/ui/src/css/00-tokens.css`.
   panel sends cross-session notices (target handle + body) and every card
   from another session shows a `→ <session>` reply address with an inline
   reply row. An idle session sees notices the moment they land: a backend
-  watcher broadcasts them over SSE (~0.7s cadence) without consuming the
-  turn-drain pipeline.
+  watcher broadcasts them over SSE (~0.7s cadence) and wakes the agent loop,
+  which receives each notice as a **user-role turn** (legal anywhere in the
+  transcript, unlike a system message — rendered in the chat as a notice
+  card, never as a user bubble). A finished `exec background=true` task
+  therefore resumes the conversation on its own; a turn that is already
+  running picks pending notices up at its next round boundary.
 - **Composer** — three modes: text, attachments (drag/paste/upload, stored
   under the workspace `.cell/uploads/`), and a structured Teamwork workflow
   builder (stages, gates, per-agent model/thinking) with a "let the LLM
@@ -456,7 +466,12 @@ The right panel and the composer's quick cards expose three desktop tools that
 share the same command bus as everything else (`src/cell-app-tools.hpp`):
 
 - **Git worktrees** — `git.status` / `git.worktrees` / `git.branches` /
-  `git.log` / `git.numstat` / `git.diff` / `git.init` are read-only helpers;
+  `git.log` / `git.show` / `git.numstat` / `git.diff` / `git.init` are the
+  read-only helpers; `git.stage` / `git.unstage` / `git.discard` /
+  `git.commit` / `git.checkout` / `git.fetch` / `git.pull` / `git.push` are
+  the panel's user-driven write and sync verbs (commit messages travel
+  through a temp file, paths are canonicalised inside the worktree, network
+  verbs never sit on a credential prompt, hooks are never skipped);
   `git.worktree.add` creates a linked worktree (new or existing branch) and
   `git.worktree.remove` prunes it. Branch names are validated against a safe
   charset and every argument goes through the platform shell runner in

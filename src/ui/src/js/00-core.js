@@ -987,7 +987,14 @@ function onTurnEnd(e) {
   // 结果都只在磁盘上是权威形态；重载完再把回合小结与通知气泡补到流末尾
   reloadSessionDetail(e.ws, () => {
     if (S.tabs.get(e.ws) === t && t.session === sid) { // 没切走才补回合小结
-      for (const m of notices) pushMsgSilent(e.ws, m);
+      // 转录重载后已把通知按 id 渲染成通知卡的，不再补放实时气泡（同一通知
+      // 只能出现一次）
+      const shown = new Set(t.msgs.filter(m => m.notice && m.notice.id).map(m => m.notice.id));
+      for (const m of notices) {
+        const nid = m.notice && m.notice.id;
+        if (nid && shown.has(nid)) continue;
+        pushMsgSilent(e.ws, m);
+      }
       for (const m of errors) pushMsgSilent(e.ws, m);
       pushMsg(e.ws, { role: 'status', text: statusText });
     }

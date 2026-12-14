@@ -3281,6 +3281,75 @@ span.spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line2)
 .gch-stat .add{color:var(--add,#3fb950)}
 .gch-stat .del{color:var(--del,#f85149)}
 
+/* 行内操作（暂存 / 丢弃）：悬停或键盘聚焦时出现，平时让路径占满 */
+.gch-acts{display:inline-flex;gap:1px;flex:none;opacity:0;
+  transition:opacity var(--dur) var(--ease)}
+.gp-change:hover .gch-acts,.gp-change:focus-within .gch-acts{opacity:1}
+.gch-act{padding:1px;width:20px;height:20px;min-width:20px;color:var(--fg3)}
+.gch-act .uico{width:13px;height:13px}
+.gch-act.on{color:var(--ok,#3fb950)}
+.gch-act.danger:hover{color:var(--del,#f85149)}
+.gp-sec-acts{display:inline-flex;gap:1px;flex:none}
+
+/* 分支切换入口（头部） */
+.gp-branch-btn{display:inline-flex;align-items:center;gap:2px;min-width:0;
+  background:transparent;border:none;padding:0;cursor:pointer;color:inherit}
+.gp-branch-btn:hover .gp-branch{color:var(--accent)}
+.gp-branch-chev{display:inline-flex;color:var(--fg4);flex:none}
+.gp-branch-chev .uico{width:12px;height:12px}
+
+/* 提交框：草稿在 PNL.git.msg，重绘不丢 */
+.gp-commit-sec{margin-bottom:16px}
+.gp-commit-form{display:flex;flex-direction:column;gap:6px}
+.gp-commit-msg{width:100%;min-height:58px;max-height:220px;resize:vertical;box-sizing:border-box;
+  padding:7px 9px;border-radius:var(--radius-s);border:1px solid var(--line);background:var(--elev-1);
+  color:var(--fg);font:inherit;font-size:12px;line-height:1.55}
+.gp-commit-msg:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.gp-commit-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.gp-ck{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--fg3);
+  cursor:pointer;user-select:none}
+.gp-ck input{width:13px;height:13px;margin:0;accent-color:var(--accent)}
+.gp-commit-hint{font-size:10.5px;color:var(--fg4);font-variant-numeric:tabular-nums}
+.gp-commit-btn{padding:4px 12px}
+.gp-commit-btn:disabled{opacity:.45}
+.gp-more-commits{margin-top:8px;width:100%}
+
+/* 提交历史：行是按钮（点击看提交内容） */
+button.gp-commit{width:100%;background:transparent;border:none;
+  border-top:1px solid var(--line-soft,var(--line));font:inherit;cursor:pointer;
+  text-align:left;color:inherit}
+button.gp-commit:first-child{border-top:none}
+button.gp-commit:hover{background:var(--raise)}
+button.gp-commit:focus-visible{outline:2px solid var(--accent-soft);outline-offset:-2px}
+.gcommit-ref{height:15px;padding:0 5px;font-size:9.5px;flex:none;max-width:96px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 提交详情浮层（复用文件预览的 .fpv-* 外壳） */
+.gp-cd .fpv-body{padding:12px 14px 18px}
+.gp-cd-refs{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.gp-cd-msg{margin:0 0 12px;padding:9px 11px;background:var(--elev-1);border:1px solid var(--line);
+  border-radius:var(--radius-s);white-space:pre-wrap;word-break:break-word;font-family:var(--mono);
+  font-size:11.5px;line-height:1.65;color:var(--fg2);max-height:200px;overflow:auto}
+.gp-cd-files{margin-bottom:14px}
+.gp-cd-sub{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-width:0}
+.gp-cd-sub-label{font-size:11px;color:var(--fg3);min-width:0;font-family:var(--mono)}
+
+/* 分支切换弹窗 */
+.gp-branch-dlg{display:flex;flex-direction:column;gap:10px}
+.gp-branch-list{display:flex;flex-direction:column;border:1px solid var(--line);
+  border-radius:var(--radius-s);overflow:hidden;max-height:260px;overflow-y:auto}
+.gp-branch-row{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;
+  background:transparent;border:none;border-top:1px solid var(--line-soft,var(--line));
+  text-align:left;cursor:pointer;color:var(--fg2);font:inherit}
+.gp-branch-row:first-child{border-top:none}
+.gp-branch-row:hover{background:var(--raise)}
+.gp-branch-row.on{background:var(--accent-soft)}
+.gp-branch-ico{display:inline-flex;color:var(--fg3);flex:none}
+.gp-branch-ico .uico{width:13px;height:13px}
+.gp-branch-name{flex:1;min-width:0;font-size:12px}
+.gp-branch-new{display:flex;gap:7px}
+.gp-branch-input{flex:1;min-width:0;font-family:var(--mono);font-size:12px}
+
 .gp-clean{display:flex;align-items:center;gap:8px;padding:14px 12px;border:1px dashed var(--line2);
   border-radius:var(--radius,10px);color:var(--fg3);font-size:12px;background:var(--bg2)}
 .gp-clean-ico{display:inline-flex;color:var(--ok,#3fb950)}
@@ -3489,6 +3558,7 @@ span.spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line2)
   overflow:hidden;animation:pnlPop 170ms var(--ease)}
 .fpv-head{display:flex;align-items:center;gap:10px;flex:none;padding:11px 12px 11px 14px;
   border-bottom:1px solid var(--line);min-width:0}
+.fpv-back{flex:none;margin:0 -2px 0 -4px}
 .fpv-ico{display:flex;align-items:center;justify-content:center;width:30px;height:30px;
   flex:none;border-radius:8px;background:var(--accent-soft);color:var(--accent,#6c7cff)}
 .fpv-ico .uico{width:16px;height:16px}
@@ -5765,7 +5835,14 @@ function onTurnEnd(e) {
   // 结果都只在磁盘上是权威形态；重载完再把回合小结与通知气泡补到流末尾
   reloadSessionDetail(e.ws, () => {
     if (S.tabs.get(e.ws) === t && t.session === sid) { // 没切走才补回合小结
-      for (const m of notices) pushMsgSilent(e.ws, m);
+      // 转录重载后已把通知按 id 渲染成通知卡的，不再补放实时气泡（同一通知
+      // 只能出现一次）
+      const shown = new Set(t.msgs.filter(m => m.notice && m.notice.id).map(m => m.notice.id));
+      for (const m of notices) {
+        const nid = m.notice && m.notice.id;
+        if (nid && shown.has(nid)) continue;
+        pushMsgSilent(e.ws, m);
+      }
       for (const m of errors) pushMsgSilent(e.ws, m);
       pushMsg(e.ws, { role: 'status', text: statusText });
     }
@@ -9616,6 +9693,9 @@ function detailEntries(e, idx, sid) {
   if (!e) return out;
   if (e.kind === 'summary') { out.push(Object.assign({}, base, { role: 'summary', text: e.text, collapsed: true })); return out; }
   if (e.kind === 'user') { out.push(Object.assign({}, base, { role: 'user', text: e.text })); return out; }
+  // 已投递的通知在转录里是 user 角色 + notice 记录：仍按通知卡渲染（可去重、
+  // 可回复），不变成用户气泡
+  if (e.kind === 'notice') { out.push(Object.assign({}, base, { role: 'notice', text: e.text || '', notice: e.notice || {} })); return out; }
   if (e.kind === 'reasoning') { out.push(Object.assign({}, base, { role: 'reason', text: e.text, collapsed: true })); return out; }
   if (e.kind === 'round') {
     out.push(Object.assign({}, base, {
@@ -17908,7 +17988,11 @@ function pnlArgs(extra) {
 // FlowLink 工作区：面板显示的是**对端**的文件 / 仓库 / 终端，命令原样送到
 // 对端执行（ws 由对端按 cwd 自己算，见 cell-app-core 的 fl_serve("ws.call")）。
 // 面板因此不需要知道对面是谁：同一个 pnlApi，两个后端。
-var PNL_REMOTE_WRITE = { 'git.init': 1, 'git.worktree.add': 1, 'git.worktree.remove': 1 };
+var PNL_REMOTE_WRITE = {
+  'git.init': 1, 'git.worktree.add': 1, 'git.worktree.remove': 1,
+  'git.stage': 1, 'git.unstage': 1, 'git.discard': 1, 'git.commit': 1,
+  'git.checkout': 1, 'git.fetch': 1, 'git.pull': 1, 'git.push': 1
+};
 async function pnlApi(name, args) {
   try {
     if (typeof api !== 'function') return { ok: false, error: 'api 不可用' };
@@ -17933,11 +18017,21 @@ function pnlToast(msg, kind) {
   if (kind === 'bad' && window.console) console.warn('[panels] ' + msg);
 }
 
+// Git 面板的初始状态（新工作区 / 重新 init 时重置）。msg/amend/commitAll 是
+// 编辑框草稿：面板每次重绘都从这份状态回填，加载新数据不会吞掉用户写的提交信息。
+function pnlGitInitial() {
+  return {
+    status: null, worktrees: [], commits: [], err: '', loading: false, nonRepo: false,
+    loadedCwd: '', root: '', repoName: '', logLimit: 20, hasMore: false,
+    msg: '', amend: false, commitAll: false, busy: false
+  };
+}
+
 var PNL = {
   cwd: '',
   inited: false,
   files: { path: '', stack: [], data: null, err: '', loading: false, loadedCwd: '' },
-  git: { status: null, worktrees: [], commits: [], err: '', loading: false, nonRepo: false, loadedCwd: '', root: '', repoName: '' },
+  git: pnlGitInitial(),
   // 终端：items 是跨工作区共享的终端列表（每个 item 绑定一个 CellTerm view
   // = 一个独立后端会话）；active 记每个工作区当前选中的终端；attached 是
   // 此刻挂在文档里的那个 view（其余 detach 在后台继续跑）。
@@ -17947,7 +18041,7 @@ var PNL = {
 function pnlResetCwd(cwd) {
   PNL.cwd = cwd;
   PNL.files = { path: '', stack: [], data: null, err: '', loading: false, loadedCwd: '' };
-  PNL.git = { status: null, worktrees: [], commits: [], err: '', loading: false, nonRepo: false, loadedCwd: '', root: '', repoName: '' };
+  PNL.git = pnlGitInitial();
 }
 
 // 让面板铺满 #dockBody：dockBody 自带内边距时用负边距抵消（新旧外壳 CSS 都成立）
@@ -18124,7 +18218,12 @@ var PMOCK_TEXT = {
   'docs/api-tools.md': '# 工具命令 API（exec_command 扩展）\n\n所有命令沿用现有协议：入参 JSON，返回 {"ok":true,...}。\n\n' +
     '| 命令 | 入参 | 返回 |\n|---|---|---|\n| git.status | {cwd?, ws?} | 仓库状态 / 变更 / worktrees |\n' +
     '| git.worktrees | {cwd?, ws?} | worktree 列表 |\n| git.worktree.add | {branch, base?, path?, create_branch?} | 新路径 |\n' +
-    '| git.diff | {cwd?, path?, staged?} | unified diff |\n| fs.list | {cwd?, path?} | 目录项 |\n' +
+    '| git.diff | {cwd?, path?, staged?} | unified diff |\n| git.log | {cwd?, limit?, skip?} | 提交历史 |\n' +
+    '| git.show | {hash, path?, patch?} | 提交详情 / 单文件 diff |\n' +
+    '| git.stage | {paths? | all?} | 暂存 |\n| git.unstage | {paths? | all?} | 取消暂存 |\n' +
+    '| git.discard | {paths? | all?} | 丢弃改动 |\n| git.commit | {message, all?, amend?} | 新提交 |\n' +
+    '| git.checkout | {branch, create?} | 切换 / 新建分支 |\n| git.fetch / pull / push | {remote?, branch?} | 远端同步 |\n' +
+    '| fs.list | {cwd?, path?} | 目录项 |\n' +
     '| fs.read | {cwd?, path} | 文本 / binary |\n| fs.find | {cwd?, q, limit?} | 文件列表 |\n' +
     '| term.exec | {cwd?, cmd, timeout_s?} | exit_code / output / stderr |\n\n## 示例\n\n' +
     '    curl -s localhost:8787/api/cmd/git.status -d "{}"\n',
@@ -18323,15 +18422,115 @@ function pmockGitStatus(args) {
   };
 }
 
-function pmockCommits() {
-  var now = pmockNow();
-  return [
-    { hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', short: 'a1b2c3d', subject: 'ui: 三区外壳与右栏 dock 页签重构', author: 'cell', time: now - 3600, rel: '1 小时前' },
-    { hash: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', short: '9f8e7d6', subject: 'feat: Git Worktree 面板与终端面板', author: 'cell', time: now - 10800, rel: '3 小时前' },
-    { hash: '2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3', short: '2c3d4e5', subject: 'core: exec_command 接入 git/fs/term 工具', author: 'cell', time: now - 86400, rel: '昨天' },
-    { hash: '3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4', short: '3d4e5f6', subject: 'ui: 设计令牌与原子组件重写', author: 'cell', time: now - 172800, rel: '2 天前' },
-    { hash: '4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5', short: '4e5f6a7', subject: 'chore: build_ui 拼装顺序与初始化', author: 'cell', time: now - 259200, rel: '3 天前' }
+/* ---- 演示模式的写操作：在内存里真的改 PMOCK_CHANGES，面板交互可点通 ---- */
+var PMOCK_COMMIT_LOG = []; // 演示里提交出来的新记录（最新的在最前）
+
+function pmockChangesFor(cwd) {
+  var wt = pmockWorktreeFor(cwd || PMOCK_ROOT);
+  return wt.is_main ? PMOCK_CHANGES : PMOCK_WT_CHANGES;
+}
+
+function pmockHash() {
+  var s = '';
+  for (var i = 0; i < 40; i++) s += '0123456789abcdef'[Math.floor(Math.random() * 16)];
+  return s;
+}
+
+function pmockStage(args, stage) {
+  var arr = pmockChangesFor(args.cwd);
+  var all = !!args.all;
+  var paths = Array.isArray(args.paths) ? args.paths : (args.path ? [args.path] : []);
+  var n = 0;
+  for (var i = 0; i < arr.length; i++) {
+    if (all || paths.indexOf(arr[i].path) >= 0) { arr[i].staged = !!stage; n++; }
+  }
+  return { ok: true, count: all ? arr.length : n };
+}
+
+function pmockDiscard(args) {
+  var arr = pmockChangesFor(args.cwd);
+  var all = !!args.all;
+  var paths = Array.isArray(args.paths) ? args.paths : (args.path ? [args.path] : []);
+  var keep = [];
+  for (var i = 0; i < arr.length; i++) if (!(all || paths.indexOf(arr[i].path) >= 0)) keep.push(arr[i]);
+  arr.length = 0;
+  for (var k = 0; k < keep.length; k++) arr.push(keep[k]);
+  return { ok: true, paths: paths };
+}
+
+function pmockCommit(args) {
+  var msg = String(args.message || '').trim();
+  if (!msg) return { ok: false, error: 'commit message is empty' };
+  var arr = pmockChangesFor(args.cwd);
+  var keep = [], staged = 0;
+  for (var i = 0; i < arr.length; i++) {
+    if (args.all || arr[i].staged) { staged++; continue; }
+    keep.push(arr[i]);
+  }
+  if (!staged) return { ok: false, error: 'nothing to commit (no staged changes)' };
+  arr.length = 0;
+  for (var k = 0; k < keep.length; k++) arr.push(keep[k]);
+  var hash = pmockHash();
+  var subject = msg.split('\n')[0];
+  PMOCK_COMMIT_LOG.unshift({
+    hash: hash, short: hash.slice(0, 7), subject: subject, author: 'you',
+    email: 'you@example.com', time: pmockNow(), rel: '刚刚',
+    parents: [], refs: ['main']
+  });
+  return { ok: true, hash: hash, short: hash.slice(0, 7), subject: subject, output: '[main ' + hash.slice(0, 7) + '] ' + subject };
+}
+
+function pmockShow(args) {
+  var hash = String(args.hash || '');
+  var all = pmockCommits(500, 0);
+  var c = null;
+  for (var i = 0; i < all.length; i++)
+    if (all[i].hash === hash || all[i].hash.indexOf(hash) === 0 || all[i].short === hash) { c = all[i]; break; }
+  if (!c) return { ok: false, error: 'commit not found: ' + hash };
+  var files = [
+    { path: 'src/ui/src/js/08b-panels.js', status: 'M', add: 96, del: 12, binary: false },
+    { path: 'docs/api-tools.md', status: 'A', add: 40, del: 0, binary: false }
   ];
+  var out = {
+    ok: true, hash: c.hash, short: c.short, author: c.author || 'cell',
+    email: c.email || 'cell@example.com',
+    time: new Date((c.time || pmockNow()) * 1000).toISOString(), rel: c.rel,
+    subject: c.subject, body: c.subject + '\n\n演示模式的提交说明：这里会显示完整的多行提交信息。',
+    parents: c.parents || [], refs: c.refs || [], files: files
+  };
+  if (args.path) out.patch = pmockDiff({ path: args.path }).diff;
+  else if (args.patch) {
+    var parts = [];
+    for (var k = 0; k < files.length; k++) parts.push(pmockDiff({ path: files[k].path }).diff);
+    out.patch = parts.join('\n');
+  }
+  return out;
+}
+
+function pmockCheckout(args) {
+  var b = String(args.branch || '').trim();
+  var err = pnlValidateBranch(b);
+  if (err) return { ok: false, error: err };
+  var wt = pmockWorktreeFor(args.cwd || PMOCK_ROOT);
+  wt.branch = b;
+  wt.detached = false;
+  if (args.create && PMOCK_BRANCHES.indexOf(b) < 0) PMOCK_BRANCHES.push(b);
+  return { ok: true, branch: b, created: !!args.create };
+}
+
+function pmockCommits(limit, skip) {
+  var now = pmockNow();
+  var base = [
+    { hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', short: 'a1b2c3d4e5', subject: 'ui: 三区外壳与右栏 dock 页签重构', author: 'cell', email: 'cell@example.com', time: now - 3600, rel: '1 小时前', parents: ['b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0'], refs: ['main'] },
+    { hash: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', short: '9f8e7d6c5b', subject: 'feat: Git Worktree 面板与终端面板', author: 'cell', email: 'cell@example.com', time: now - 10800, rel: '3 小时前', parents: ['c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0'], refs: ['origin/main'] },
+    { hash: '2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3', short: '2c3d4e5f6a', subject: 'core: exec_command 接入 git/fs/term 工具', author: 'cell', email: 'cell@example.com', time: now - 86400, rel: '昨天', parents: [], refs: [] },
+    { hash: '3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4', short: '3d4e5f6a7b', subject: 'ui: 设计令牌与原子组件重写', author: 'cell', email: 'cell@example.com', time: now - 172800, rel: '2 天前', parents: [], refs: [] },
+    { hash: '4e5f6a7b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5', short: '4e5f6a7b8c', subject: 'chore: build_ui 拼装顺序与初始化', author: 'cell', email: 'cell@example.com', time: now - 259200, rel: '3 天前', parents: [], refs: [] }
+  ];
+  var all = PMOCK_COMMIT_LOG.concat(base);
+  var s = Math.max(0, Number(skip) || 0);
+  var n = Math.max(1, Number(limit) || 5);
+  return all.slice(s, s + n);
 }
 
 function pmockDiff(args) {
@@ -18567,11 +18766,21 @@ function pmockApi(name, args) {
       }
       return Promise.resolve({ ok: true, root: PMOCK_ROOT, repo_name: 'cell-app', current: wt.path, worktrees: list });
     }
-    case 'git.branches': return Promise.resolve({ ok: true, current: 'main', local: PMOCK_BRANCHES.slice(0) });
+    case 'git.branches': return Promise.resolve({ ok: true, current: pmockWorktreeFor(PMOCK_ROOT).branch || 'main', local: PMOCK_BRANCHES.slice(0) });
     case 'git.log': {
-      var lim = Math.max(1, Number(args.limit) || 5);
-      return Promise.resolve({ ok: true, commits: pmockCommits().slice(0, lim) });
+      var lim = Math.max(1, Number(args.limit) || 20);
+      var sk = Math.max(0, Number(args.skip) || 0);
+      return Promise.resolve({ ok: true, commits: pmockCommits(lim, sk), skip: sk });
     }
+    case 'git.show': return Promise.resolve(pmockShow(args));
+    case 'git.stage': return Promise.resolve(pmockStage(args, true));
+    case 'git.unstage': return Promise.resolve(pmockStage(args, false));
+    case 'git.discard': return Promise.resolve(pmockDiscard(args));
+    case 'git.commit': return Promise.resolve(pmockCommit(args));
+    case 'git.checkout': return Promise.resolve(pmockCheckout(args));
+    case 'git.fetch': return Promise.resolve({ ok: true, output: '' });
+    case 'git.pull': return Promise.resolve({ ok: true, output: 'Already up to date.' });
+    case 'git.push': return Promise.resolve({ ok: true, output: 'Everything up-to-date' });
     case 'git.numstat': {
       var files = [];
       for (var k = 0; k < PMOCK_CHANGES.length; k++) {
@@ -18714,6 +18923,7 @@ function pnlPreviewShell(opts) {
   var ov = pnlOverlayNode('preview');
   var box = pnlEl('div', 'fpv-box');
   var head = pnlEl('div', 'fpv-head');
+  var backBtn = pnlIconBtn('arrowLeft', '返回上一级 (Esc)', pnlClosePreview, 'fpv-back');
   var ico = pnlEl('span', 'fpv-ico ' + pnlColorClass(opts.path));
   ico.innerHTML = pnlIcon(opts.mode === 'diff' ? 'gitCommit' : 'fileCode');
   var titles = pnlEl('div', 'fpv-titles');
@@ -18727,7 +18937,7 @@ function pnlPreviewShell(opts) {
   });
   var closeBtn = pnlIconBtn('x', '关闭 (Esc)', pnlClosePreview);
   acts.append(copyBtn, closeBtn);
-  head.append(ico, titles, acts);
+  head.append(backBtn, ico, titles, acts);
   var body = pnlEl('div', 'fpv-body');
   body.appendChild(pnlLoading('正在读取…'));
   var foot = pnlEl('div', 'fpv-foot');
@@ -19253,10 +19463,11 @@ async function pnlLoadGit(force) {
   st.loading = true;
   st.err = '';
   var args = pnlArgs();
+  var want = Math.max(1, Number(st.logLimit) || 20) + 1; // one extra row tells us whether more exist
   var res = await Promise.all([
     pnlApi('git.status', args),
     pnlApi('git.worktrees', args),
-    pnlApi('git.log', pnlArgs({ limit: 5 }))
+    pnlApi('git.log', pnlArgs({ limit: want }))
   ]);
   st.loading = false;
   st.loadedCwd = PNL.cwd;
@@ -19283,9 +19494,18 @@ async function pnlLoadGit(force) {
       : (Array.isArray(s.worktrees) ? s.worktrees : []);
     st.root = (w && w.root) || s.root || '';
     st.repoName = (w && w.repo_name) || s.repo || pnlBase(st.root);
-    st.commits = (l && l.ok !== false && Array.isArray(l.commits)) ? l.commits : [];
+    var all = (l && l.ok !== false && Array.isArray(l.commits)) ? l.commits : [];
+    st.hasMore = all.length > (Number(st.logLimit) || 20);
+    st.commits = st.hasMore ? all.slice(0, Number(st.logLimit) || 20) : all;
   }
   pnlRepaint('git');
+}
+
+/* 历史多加载 30 条（后端上限 500，超过就不再请求） */
+function pnlGitMoreCommits() {
+  var st = PNL.git;
+  st.logLimit = Math.min(500, (Number(st.logLimit) || 20) + 30);
+  pnlLoadGit(true);
 }
 
 function pnlGitHead(ctx) {
@@ -19296,9 +19516,18 @@ function pnlGitHead(ctx) {
   head.appendChild(ic);
   if (st.status) {
     var branch = String(st.status.branch || 'main');
-    var bname = pnlEl('span', 'gp-branch mono trunc', branch);
-    bname.title = branch;
-    head.appendChild(bname);
+    var bbtn = pnlEl('button', 'gp-branch-btn');
+    bbtn.type = 'button';
+    bbtn.title = '切换 / 新建分支';
+    bbtn.setAttribute('aria-haspopup', 'dialog');
+    var bt = pnlEl('span', 'gp-branch mono trunc', branch);
+    bt.title = branch;
+    bbtn.appendChild(bt);
+    var chev = pnlEl('span', 'gp-branch-chev');
+    chev.innerHTML = pnlIcon('chevronDown', 'sm');
+    bbtn.appendChild(chev);
+    bbtn.onclick = pnlOpenBranchDialog;
+    head.appendChild(bbtn);
     if (st.status.detached) head.appendChild(pnlEl('span', 'pill warn', 'detached'));
     var repo = pnlEl('span', 'gp-repo trunc', st.repoName || pnlBase(st.root || ctx.cwd));
     repo.title = st.root || ctx.cwd;
@@ -19320,7 +19549,12 @@ function pnlGitHead(ctx) {
     head.appendChild(pnlEl('span', 'gp-branch', 'Git'));
   }
   head.appendChild(pnlEl('span', 'grow'));
-  head.appendChild(pnlIconBtn('refresh', '刷新 Git 状态', function () { pnlLoadGit(true); }));
+  if (st.status) {
+    head.appendChild(pnlIconBtn('download', '获取远端更新（fetch，不合并）', function () { pnlGitSync('fetch'); }, 'sm'));
+    head.appendChild(pnlIconBtn('gitPullRequest', '拉取并合并远端更新（pull）', function () { pnlGitSync('pull'); }, 'sm'));
+    head.appendChild(pnlIconBtn('arrowUp', '推送当前分支（push）', function () { pnlGitSync('push'); }, 'sm'));
+  }
+  head.appendChild(pnlIconBtn('refresh', '刷新 Git 状态', function () { pnlLoadGit(true); }, 'sm'));
   return head;
 }
 
@@ -19340,8 +19574,14 @@ function pnlSecHead(title, count, extra) {
 function pnlGitChanges(ctx) {
   var st = PNL.git;
   var files = (st.status && st.status.files) || [];
+  var actions = null;
+  if (files.length) {
+    actions = pnlEl('span', 'gp-sec-acts');
+    actions.appendChild(pnlIconBtn('plus', '暂存全部改动', function () { pnlGitStageAll(); }, 'sm'));
+    actions.appendChild(pnlIconBtn('x', '取消全部暂存', function () { pnlGitUnstageAll(); }, 'sm'));
+  }
   var sec = pnlEl('section', 'gp-sec');
-  sec.appendChild(pnlSecHead('工作区变更', files.length));
+  sec.appendChild(pnlSecHead('工作区变更', files.length, actions));
   if (!files.length) {
     var clean = pnlEl('div', 'gp-clean');
     var ci = pnlEl('span', 'gp-clean-ico');
@@ -19371,11 +19611,6 @@ function pnlGitChangeRow(f, ctx) {
   if (dirPart) pathWrap.appendChild(pnlEl('span', 'gch-dir', dirPart + '/'));
   pathWrap.appendChild(pnlEl('span', 'gch-name', basePart));
   row.appendChild(badge);
-  if (f.staged) {
-    var stg = pnlEl('span', 'gch-staged', '暂存');
-    stg.title = '已暂存（staged）';
-    row.appendChild(stg);
-  }
   row.appendChild(pathWrap);
   row.appendChild(pnlEl('span', 'grow'));
   if ((f.add != null && Number(f.add) > 0) || (f.del != null && Number(f.del) > 0)) {
@@ -19384,13 +19619,67 @@ function pnlGitChangeRow(f, ctx) {
     if (Number(f.del) > 0) stat.appendChild(pnlEl('span', 'del', '-' + f.del));
     row.appendChild(stat);
   }
-  row.title = full;
+  var acts = pnlEl('span', 'gch-acts');
+  var stageBtn = pnlIconBtn(f.staged ? 'x' : 'check',
+    f.staged ? '取消暂存' : '暂存此文件',
+    function (ev) { ev.stopPropagation(); pnlGitStageFile(f, !f.staged); }, 'gch-act' + (f.staged ? ' on' : ''));
+  stageBtn.setAttribute('aria-pressed', f.staged ? 'true' : 'false');
+  var discardBtn = pnlIconBtn('rotate', '丢弃此文件的改动…',
+    function (ev) { ev.stopPropagation(); pnlGitDiscard(f); }, 'gch-act danger');
+  acts.append(stageBtn, discardBtn);
+  row.appendChild(acts);
+  row.title = full + (f.staged ? '  ·  已暂存' : '');
   var act = function () { pnlOpenDiffPreview(full, { cwd: ctx.cwd, staged: !!f.staged, add: f.add, del: f.del }); };
   row.onclick = act;
   row.onkeydown = function (ev) {
     if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act(); }
   };
   return row;
+}
+
+/* ---- 变更操作：暂存 / 取消暂存 / 丢弃（用户点出来的写操作，失败在面板里提示） */
+async function pnlGitStageFile(f, stage) {
+  if (PNL.git.busy) return;
+  PNL.git.busy = true;
+  var out = await pnlApi(stage ? 'git.stage' : 'git.unstage', pnlArgs({ paths: [f.path] }));
+  PNL.git.busy = false;
+  if (!out || out.ok === false) {
+    pnlToast((out && out.error) || (stage ? '暂存失败' : '取消暂存失败'), 'bad');
+    return;
+  }
+  pnlLoadGit(true);
+}
+
+async function pnlGitStageAll() {
+  if (PNL.git.busy) return;
+  PNL.git.busy = true;
+  var out = await pnlApi('git.stage', pnlArgs({ all: true }));
+  PNL.git.busy = false;
+  if (!out || out.ok === false) { pnlToast((out && out.error) || '暂存失败', 'bad'); return; }
+  pnlLoadGit(true);
+}
+
+async function pnlGitUnstageAll() {
+  if (PNL.git.busy) return;
+  PNL.git.busy = true;
+  var out = await pnlApi('git.unstage', pnlArgs({ all: true }));
+  PNL.git.busy = false;
+  if (!out || out.ok === false) { pnlToast((out && out.error) || '取消暂存失败', 'bad'); return; }
+  pnlLoadGit(true);
+}
+
+async function pnlGitDiscard(f) {
+  if (PNL.git.busy) return;
+  var ok = typeof confirmDlg === 'function'
+    ? await confirmDlg('丢弃「' + f.path + '」的改动？\n\n未提交的修改将不可恢复。', { title: '丢弃改动', ok: '丢弃' })
+    : false;
+  if (!ok) return;
+  PNL.git.busy = true;
+  var out = await pnlApi('git.discard', pnlArgs({ paths: [f.path] }));
+  PNL.git.busy = false;
+  if (!out || out.ok === false) { pnlToast((out && out.error) || '丢弃失败', 'bad'); return; }
+  pnlToast('已丢弃 ' + f.path, 'ok');
+  pnlLoadGit(true);
 }
 
 function pnlGitWorktrees(ctx) {
@@ -19448,28 +19737,378 @@ function pnlGitWtRow(wt, ctx) {
   return row;
 }
 
+/* ---- 提交框：草稿存在 PNL.git.msg 里，重绘不丢 ---------------- */
+function pnlCk(label, on, onChange) {
+  var l = pnlEl('label', 'gp-ck');
+  var inp = pnlEl('input');
+  inp.type = 'checkbox';
+  inp.checked = !!on;
+  inp.addEventListener('change', function () { onChange(!!inp.checked); });
+  l.append(inp, pnlEl('span', 'gp-ck-label', label));
+  return l;
+}
+
+function pnlGitCommitBox() {
+  var st = PNL.git;
+  var files = (st.status && st.status.files) || [];
+  var staged = 0;
+  for (var i = 0; i < files.length; i++) if (files[i].staged) staged++;
+  var sec = pnlEl('section', 'gp-sec gp-commit-sec');
+  var form = pnlEl('div', 'gp-commit-form');
+  var ta = pnlEl('textarea', 'gp-commit-msg');
+  ta.rows = 3;
+  ta.placeholder = '提交信息（Ctrl+Enter 提交，可多行）';
+  ta.setAttribute('spellcheck', 'false');
+  ta.value = st.msg || '';
+  ta.addEventListener('input', function () { st.msg = ta.value; });
+  ta.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); pnlGitSubmitCommit(); }
+  });
+  form.appendChild(ta);
+
+  var row = pnlEl('div', 'gp-commit-row');
+  var btn = pnlEl('button', 'btn primary sm gp-commit-btn');
+  btn.type = 'button';
+  var syncBtn = function () {
+    btn.textContent = st.amend ? '修订提交' : '提交';
+    // 工作区干净时仍允许 amend（改上一次提交的信息）
+    btn.disabled = !files.length && !st.amend;
+  };
+  row.appendChild(pnlCk('含未暂存改动', !!st.commitAll, function (on) { st.commitAll = on; }));
+  row.appendChild(pnlCk('amend', !!st.amend, function (on) { st.amend = on; syncBtn(); }));
+  var hint = pnlEl('span', 'gp-commit-hint', staged ? '已暂存 ' + staged + ' 个' : (files.length ? '未暂存' : ''));
+  row.appendChild(hint);
+  row.appendChild(pnlEl('span', 'grow'));
+  btn.onclick = pnlGitSubmitCommit;
+  syncBtn();
+  row.appendChild(btn);
+  form.appendChild(row);
+  sec.appendChild(form);
+  return sec;
+}
+
+async function pnlGitSubmitCommit() {
+  var st = PNL.git;
+  if (st.busy) return;
+  var message = String(st.msg || '').trim();
+  if (!message) { pnlToast('先写提交信息', 'bad'); return; }
+  st.busy = true;
+  var out = await pnlApi('git.commit', pnlArgs({ message: message, all: !!st.commitAll, amend: !!st.amend }));
+  st.busy = false;
+  if (!out || out.ok === false) {
+    pnlToast((out && out.error) || '提交失败', 'bad');
+    return;
+  }
+  st.msg = '';
+  st.amend = false;
+  pnlToast('已提交 ' + (out.short ? out.short + '  ' : '') + (out.subject || ''), 'ok');
+  st.loadedCwd = '';
+  pnlLoadGit(true);
+}
+
+/* ---- 提交历史：分页加载 + 点开看提交内容 ------------------------ */
 function pnlGitCommits() {
   var st = PNL.git;
   var commits = st.commits || [];
   var sec = pnlEl('section', 'gp-sec');
-  sec.appendChild(pnlSecHead('最近提交', null));
+  sec.appendChild(pnlSecHead('提交历史', commits.length));
   if (!commits.length) {
     sec.appendChild(pnlEl('div', 'gp-note', '没有提交记录'));
     return sec;
   }
   var list = pnlEl('div', 'gp-commits');
   for (var i = 0; i < commits.length; i++) {
-    var c = commits[i];
-    var row = pnlEl('div', 'gp-commit');
-    var hash = pnlEl('span', 'gcommit-hash mono', c.short || String(c.hash || '').slice(0, 7));
-    var subj = pnlEl('span', 'gcommit-subject trunc', c.subject || '');
-    var rel = pnlEl('span', 'gcommit-rel', c.rel || pnlRelTime(c.time));
-    row.append(hash, subj, rel);
-    row.title = String(c.hash || '') + '\n' + String(c.subject || '') + '\n' + String(c.author || '');
-    list.appendChild(row);
+    (function (c) {
+      var row = pnlEl('button', 'gp-commit');
+      row.type = 'button';
+      var hash = pnlEl('span', 'gcommit-hash mono', c.short || String(c.hash || '').slice(0, 7));
+      var subj = pnlEl('span', 'gcommit-subject trunc', c.subject || '');
+      row.append(hash, subj);
+      var refs = Array.isArray(c.refs) ? c.refs : [];
+      for (var r = 0; r < Math.min(refs.length, 2); r++) row.appendChild(pnlEl('span', 'pill gcommit-ref', refs[r]));
+      var rel = pnlEl('span', 'gcommit-rel', c.rel || pnlRelTime(c.epoch));
+      row.appendChild(rel);
+      row.title = String(c.hash || '') + '\n' + String(c.subject || '') + '\n' +
+        String(c.author || '') + (c.email ? ' <' + c.email + '>' : '') + '\n点击查看这次提交的内容';
+      row.onclick = function () { pnlOpenCommit(c.hash); };
+      list.appendChild(row);
+    })(commits[i]);
   }
   sec.appendChild(list);
+  if (st.hasMore) {
+    var more = pnlEl('button', 'btn ghost sm gp-more-commits', '加载更多');
+    more.type = 'button';
+    more.title = '再加载 30 条（最多 500 条）';
+    more.onclick = pnlGitMoreCommits;
+    sec.appendChild(more);
+  }
   return sec;
+}
+
+/* 提交详情浮层：复用文件预览的 .fpv-* 外壳（Esc / 点外面都能关） */
+function pnlOpenCommit(hash) {
+  if (!hash) return;
+  var ov = pnlOverlayNode('preview');
+  var box = pnlEl('div', 'fpv-box gp-cd');
+  var head = pnlEl('div', 'fpv-head');
+  var ico = pnlEl('span', 'fpv-ico');
+  ico.innerHTML = pnlIcon('gitCommit');
+  var titles = pnlEl('div', 'fpv-titles');
+  var titleEl = pnlEl('div', 'fpv-path');
+  titleEl.textContent = '提交 ' + String(hash).slice(0, 10);
+  var meta = pnlEl('div', 'fpv-meta', '正在读取提交…');
+  titles.append(titleEl, meta);
+  var acts = pnlEl('div', 'fpv-acts');
+  acts.appendChild(pnlIconBtn('copy', '复制完整 hash', function () { pnlCopy(hash, '已复制 hash'); }));
+  var closeBtn = pnlIconBtn('x', '关闭 (Esc)', pnlClosePreview);
+  acts.appendChild(closeBtn);
+  head.append(ico, titles, acts);
+  var body = pnlEl('div', 'fpv-body gp-cd-body');
+  body.appendChild(pnlLoading('正在读取提交…'));
+  var foot = pnlEl('div', 'fpv-foot');
+  var footHash = pnlEl('span', 'fpv-foot-path trunc mono', hash);
+  foot.innerHTML = '<span class="mut">Esc 关闭</span><span class="grow"></span>';
+  foot.appendChild(footHash);
+  box.append(head, body, foot);
+  ov.replaceChildren(box);
+  ov.classList.add('show');
+  PNLOv.preview = {
+    mode: 'commit', hash: hash, path: '', cwd: '', text: '', prevFocus: document.activeElement,
+    body: body, meta: meta, titleEl: titleEl
+  };
+  try { closeBtn.focus(); } catch (e) {}
+  pnlLoadCommitDetail(hash);
+}
+
+async function pnlLoadCommitDetail(hash) {
+  var out = await pnlApi('git.show', pnlArgs({ hash: hash }));
+  var rec = PNLOv.preview;
+  if (!rec || rec.mode !== 'commit' || rec.hash !== hash) return;
+  if (!out || out.ok === false) {
+    rec.meta.textContent = '读取失败';
+    rec.body.replaceChildren(pnlErrorBox((out && out.error) || '无法读取提交', function () { pnlLoadCommitDetail(hash); }));
+    return;
+  }
+  rec.titleEl.textContent = out.subject || ('提交 ' + (out.short || hash));
+  rec.titleEl.title = out.subject || '';
+  var bits = [out.short, out.author];
+  if (out.rel || out.time) bits.push(out.rel || out.time);
+  if ((out.parents || []).length > 1) bits.push('合并提交');
+  rec.meta.textContent = bits.filter(Boolean).join(' · ');
+  rec.text = [String(out.hash || hash),
+    String(out.author || '') + (out.email ? ' <' + out.email + '>' : ''),
+    String(out.time || ''), '', String(out.body || out.subject || '')].join('\n');
+  rec.body.replaceChildren();
+  var topBar = pnlEl('div', 'gp-cd-sub');
+  var backBtn = pnlEl('button', 'btn ghost sm', '← 提交历史');
+  backBtn.type = 'button';
+  backBtn.title = '返回提交历史（Esc 也可关闭）';
+  backBtn.onclick = pnlClosePreview;
+  topBar.appendChild(backBtn);
+  rec.body.appendChild(topBar);
+  if (Array.isArray(out.refs) && out.refs.length) {
+    var refRow = pnlEl('div', 'gp-cd-refs');
+    for (var i = 0; i < out.refs.length; i++) refRow.appendChild(pnlEl('span', 'pill gcommit-ref', out.refs[i]));
+    rec.body.appendChild(refRow);
+  }
+  var msg = pnlEl('pre', 'gp-cd-msg');
+  msg.textContent = out.body || out.subject || '';
+  rec.body.appendChild(msg);
+
+  var fhead = pnlEl('div', 'gp-sec-head');
+  fhead.appendChild(pnlEl('span', 'gp-sec-title', '变更文件'));
+  fhead.appendChild(pnlEl('span', 'gp-count', String((out.files || []).length)));
+  fhead.appendChild(pnlEl('span', 'grow'));
+  var patchBtn = pnlEl('button', 'btn ghost sm', '完整补丁');
+  patchBtn.type = 'button';
+  patchBtn.title = '渲染这次提交的全部 diff（超过 256 KiB 截断）';
+  patchBtn.onclick = function () { pnlLoadCommitPatch(hash); };
+  fhead.appendChild(patchBtn);
+  rec.body.appendChild(fhead);
+
+  var list = pnlEl('div', 'gp-list gp-cd-files');
+  var files = out.files || [];
+  if (!files.length) list.appendChild(pnlEl('div', 'gp-note', '（这次提交没有逐文件差异，可能是空提交或合并提交）'));
+  for (var k = 0; k < files.length; k++) {
+    (function (f) {
+      var row = pnlEl('button', 'gp-change');
+      row.type = 'button';
+      var sm = pnlStatusMeta(f.status);
+      var badge = pnlEl('span', 'gch-badge gch-' + sm.cls, sm.label);
+      badge.title = sm.title;
+      var pathWrap = pnlEl('span', 'gch-path');
+      pathWrap.appendChild(pnlEl('span', 'gch-name', f.path));
+      row.append(badge, pathWrap, pnlEl('span', 'grow'));
+      if (Number(f.add) > 0 || Number(f.del) > 0) {
+        var stat = pnlEl('span', 'gch-stat num');
+        if (Number(f.add) > 0) stat.appendChild(pnlEl('span', 'add', '+' + f.add));
+        if (Number(f.del) > 0) stat.appendChild(pnlEl('span', 'del', '-' + f.del));
+        row.appendChild(stat);
+      }
+      row.title = f.path + '  ·  点击查看该文件在这次提交里的改动';
+      row.onclick = function () { pnlLoadCommitFile(hash, f.path); };
+      list.appendChild(row);
+    })(files[k]);
+  }
+  rec.body.appendChild(list);
+}
+
+function pnlCommitSubHead(hash, label) {
+  var bar = pnlEl('div', 'gp-cd-sub');
+  var back = pnlEl('button', 'btn ghost sm', '← 提交详情');
+  back.type = 'button';
+  back.onclick = function () { pnlLoadCommitDetail(hash); };
+  bar.append(back, pnlEl('span', 'gp-cd-sub-label mono trunc', label));
+  return bar;
+}
+
+async function pnlLoadCommitFile(hash, path) {
+  var rec = PNLOv.preview;
+  if (!rec || rec.mode !== 'commit' || rec.hash !== hash) return;
+  rec.body.replaceChildren(pnlLoading('正在读取 ' + path + ' 的改动…'));
+  var out = await pnlApi('git.show', pnlArgs({ hash: hash, path: path }));
+  if (PNLOv.preview !== rec) return; // 期间被关掉 / 换了提交
+  rec.body.replaceChildren(pnlCommitSubHead(hash, path));
+  if (!out || out.ok === false) {
+    rec.body.appendChild(pnlErrorBox((out && out.error) || '无法读取改动', function () { pnlLoadCommitFile(hash, path); }));
+    return;
+  }
+  if (out.binary) {
+    rec.body.appendChild(pnlEmptyBox('database', '二进制文件', '无法以文本显示改动'));
+    return;
+  }
+  rec.body.appendChild(pnlDiffView(out.patch || ''));
+  if (out.truncated) rec.body.appendChild(pnlEl('div', 'fpv-note', '改动过长，仅显示前 256 KiB'));
+}
+
+async function pnlLoadCommitPatch(hash) {
+  var rec = PNLOv.preview;
+  if (!rec || rec.mode !== 'commit' || rec.hash !== hash) return;
+  rec.body.replaceChildren(pnlLoading('正在读取完整补丁…'));
+  var out = await pnlApi('git.show', pnlArgs({ hash: hash, patch: true }));
+  if (PNLOv.preview !== rec) return;
+  rec.body.replaceChildren(pnlCommitSubHead(hash, '完整补丁'));
+  if (!out || out.ok === false) {
+    rec.body.appendChild(pnlErrorBox((out && out.error) || '无法读取补丁', function () { pnlLoadCommitPatch(hash); }));
+    return;
+  }
+  if (out.binary) {
+    rec.body.appendChild(pnlEmptyBox('database', '二进制文件', '无法以文本显示改动'));
+    return;
+  }
+  rec.body.appendChild(pnlDiffView(out.patch || ''));
+  if (out.truncated) rec.body.appendChild(pnlEl('div', 'fpv-note', '补丁过长，仅显示前 256 KiB'));
+}
+
+/* ---- 分支：切换 / 新建 -------------------------------------------- */
+async function pnlOpenBranchDialog() {
+  var st = PNL.git;
+  if (!st.status) { pnlToast('Git 仓库尚未就绪，先刷新一下', 'bad'); return; }
+  if (typeof showModal !== 'function' || typeof closeModal !== 'function') return;
+  var out = await pnlApi('git.branches', pnlArgs());
+  var locals = (out && out.ok !== false && Array.isArray(out.local)) ? out.local.slice() : [];
+  var current = (out && out.current) || st.status.branch || '';
+  if (current && locals.indexOf(current) < 0) locals.unshift(current);
+  var busy = false, errEl = null;
+  function checkout(branch, create) {
+    if (busy) return;
+    if (!create && branch === current) { try { closeModal(); } catch (e) {} return; }
+    if (errEl) errEl.hidden = true;
+    busy = true;
+    pnlApi('git.checkout', pnlArgs({ branch: branch, create: !!create })).then(function (res) {
+      busy = false;
+      if (!res || res.ok === false) {
+        if (errEl) { errEl.textContent = (res && res.error) || '切换分支失败'; errEl.hidden = false; }
+        return;
+      }
+      try { closeModal(); } catch (e) {}
+      pnlToast((create ? '已创建并切换到 ' : '已切换到 ') + (res.branch || branch), 'ok');
+      PNL.git.loadedCwd = '';
+      pnlLoadGit(true);
+    });
+  }
+  showModal('分支', '', [{ label: '关闭', fn: function () { closeModal(); } }], function (body) {
+    var wrap = pnlEl('div', 'gp-branch-dlg');
+    var list = pnlEl('div', 'gp-branch-list');
+    for (var i = 0; i < locals.length; i++) {
+      (function (b) {
+        var row = pnlEl('button', 'gp-branch-row' + (b === current ? ' on' : ''));
+        row.type = 'button';
+        var ic = pnlEl('span', 'gp-branch-ico');
+        ic.innerHTML = pnlIcon(b === current ? 'check' : 'gitBranch', 'sm');
+        row.append(ic, pnlEl('span', 'gp-branch-name mono trunc', b));
+        if (b === current) row.appendChild(pnlEl('span', 'pill accent', '当前'));
+        row.onclick = function () { checkout(b, false); };
+        list.appendChild(row);
+      })(locals[i]);
+    }
+    if (!locals.length) list.appendChild(pnlEl('div', 'gp-note', '还没有本地分支'));
+    wrap.appendChild(list);
+
+    var form = pnlEl('div', 'gp-branch-new');
+    var inp = pnlEl('input', 'gp-branch-input');
+    inp.type = 'text';
+    inp.placeholder = '新分支名，如 feat/my-feature';
+    inp.setAttribute('spellcheck', 'false');
+    var btn = pnlEl('button', 'btn primary sm', '创建并切换');
+    btn.type = 'button';
+    var err = pnlEl('div', 'wt-err');
+    err.hidden = true;
+    errEl = err;
+    var create = function () {
+      var b = String(inp.value || '').trim();
+      var msg = pnlValidateBranch(b);
+      if (msg) { err.textContent = msg; err.hidden = false; inp.focus(); return; }
+      checkout(b, true);
+    };
+    btn.onclick = create;
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); create(); } });
+    form.append(inp, btn);
+    wrap.append(form, err);
+    wrap.appendChild(pnlEl('div', 'wt-hint', '切换会保留未提交的改动；与目标分支冲突时 git 会拒绝。'));
+    body.appendChild(wrap);
+    setTimeout(function () { try { inp.focus(); } catch (e) {} }, 30);
+  });
+}
+
+/* ---- 远端同步：fetch / pull / push -------------------------------- */
+async function pnlGitSync(kind) {
+  var st = PNL.git;
+  if (st.busy) { pnlToast('上一个 Git 操作还在运行', 'bad'); return; }
+  var branch = (st.status && st.status.branch) || '';
+  if (kind === 'push') {
+    var okp = typeof confirmDlg === 'function'
+      ? await confirmDlg('把当前分支推送到远端？' + (branch ? '\n\n分支：' + branch : ''), { title: '推送', ok: '推送' })
+      : true;
+    if (!okp) return;
+  } else if (kind === 'pull') {
+    var okm = typeof confirmDlg === 'function'
+      ? await confirmDlg('从远端拉取并合并到当前分支？' + (branch ? '\n\n分支：' + branch : '') + '\n\n未提交的本地改动可能阻塞合并。', { title: '拉取', ok: '拉取' })
+      : true;
+    if (!okm) return;
+  }
+  var run = async function (extra) {
+    st.busy = true;
+    var r = await pnlApi('git.' + kind, pnlArgs(extra || {}));
+    st.busy = false;
+    return r;
+  };
+  var res = await run({});
+  if (!res || res.ok === false) {
+    var msg = (res && res.error) || (kind + ' 失败');
+    if (kind === 'push' && branch && /no upstream|set-upstream|没有上游/i.test(msg)) {
+      var set = await confirmDlg('当前分支还没有上游分支。要推送到 origin/' + branch + ' 并设置为上游吗？', { title: '推送', ok: '推送并设置上游' });
+      if (!set) return;
+      res = await run({ set_upstream: true, branch: branch, remote: 'origin' });
+      if (!res || res.ok === false) { pnlToast((res && res.error) || '推送失败', 'bad'); return; }
+    } else {
+      pnlToast(msg, 'bad');
+      return;
+    }
+  }
+  pnlToast(kind === 'fetch' ? '已获取远端更新' : kind === 'pull' ? '已拉取远端更新' : '已推送', 'ok');
+  st.loadedCwd = '';
+  pnlLoadGit(true);
 }
 
 function pnlGitNonRepo(ctx) {
@@ -19499,7 +20138,7 @@ async function pnlInitRepo() {
     return;
   }
   pnlToast('已初始化 Git 仓库', 'ok');
-  PNL.git = { status: null, worktrees: [], commits: [], err: '', loading: false, nonRepo: false, loadedCwd: '', root: '', repoName: '' };
+  PNL.git = pnlGitInitial();
   pnlLoadGit(true);
 }
 
@@ -19687,6 +20326,7 @@ function pnlPaintGit(wrap, ctx) {
   }
   if (!st.status) return;
   scroll.appendChild(pnlGitChanges(ctx));
+  scroll.appendChild(pnlGitCommitBox());
   scroll.appendChild(pnlGitWorktrees(ctx));
   scroll.appendChild(pnlGitCommits());
 }

@@ -6,7 +6,8 @@
 //  (docs/api-tools.md is the contract):
 //
 //      git.status | worktrees | worktree.add | worktree.remove | branches
-//      git.log | numstat | diff | init
+//      git.log | show | numstat | diff | init
+//      git.stage | unstage | discard | commit | checkout | fetch | pull | push
 //      fs.list | read | find
 //      term.exec | open | input | resize | close | list
 //
@@ -258,6 +259,21 @@ namespace app::tools
     {
         return run_shell("git --no-pager -c color.ui=false -c core.quotepath=false " + gitargs,
                          cwd, timeout_s);
+    }
+
+    // Network verbs (fetch/pull/push) must never sit on a credential prompt:
+    // stdin is NUL, so a prompt would burn the whole timeout. GIT_TERMINAL_PROMPT=0
+    // makes git fail fast with "could not read Username" instead; the reporter is
+    // the credential helper / ssh agent the user already configured.
+    inline proc run_git_net(const fs::path &cwd, const std::string &gitargs, double timeout_s = 240.0)
+    {
+#ifdef _WIN32
+        return run_shell("set \"GIT_TERMINAL_PROMPT=0\" && git --no-pager -c color.ui=false -c core.quotepath=false " + gitargs,
+                         cwd, timeout_s);
+#else
+        return run_shell("GIT_TERMINAL_PROMPT=0 git --no-pager -c color.ui=false -c core.quotepath=false " + gitargs,
+                         cwd, timeout_s);
+#endif
     }
 
     inline std::string git_error_text(const proc &r)
@@ -1013,19 +1029,114 @@ namespace app::tools
         return out;
     }
 
+    // "git log --pretty=raw" parser shared by git.log and git.show. The author
+    // line is "author Name <mail> 1712345678 +0000"; the message body starts
+    // after the first blank line and is indented by four spaces.
+    struct raw_commit
+    {
+        std::string hash, author, email, subject, body;
+        std::vector<std::string> parents;
+        long long epoch = 0;
+    };
+
+    inline std::vector<raw_commit> parse_raw_commits(const std::string &out, bool keep_body = false)
+    {
+        std::vector<raw_commit> commits;
+        raw_commit cur;
+        bool in_msg = false;
+        std::string msg;
+        auto flush = [&]()
+        {
+            if (cur.hash.empty())
+                return;
+            // subject: the first non-empty message line (git indents the body)
+            size_t start = 0;
+            while (start < msg.size() && (msg[start] == '\n' || msg[start] == ' ' || msg[start] == '\t'))
+                ++start;
+            size_t nl = msg.find('\n', start);
+            std::string first = msg.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            cur.subject = cell::text::trim(first);
+            if (keep_body)
+            {
+                const size_t bend = msg.find_last_not_of("\r\n");
+                std::string raw_body = bend == std::string::npos ? std::string() : msg.substr(0, bend + 1);
+                // raw indents every message line by four spaces: drop that prefix
+                for (const std::string_view line : cell::text::lines(raw_body))
+                {
+                    if (line.starts_with("    "))
+                        cur.body.append(line.substr(4));
+                    else
+                        cur.body.append(line);
+                    cur.body.push_back('\n');
+                }
+                if (!cur.body.empty())
+                    cur.body.pop_back();
+            }
+            commits.push_back(std::move(cur));
+            cur = raw_commit{};
+            msg.clear();
+            in_msg = false;
+        };
+        for (const std::string_view line : cell::text::lines(out))
+        {
+            if (line.starts_with("commit "))
+            {
+                flush();
+                cur.hash = std::string{line.substr(7)};
+                continue;
+            }
+            if (cur.hash.empty())
+                continue;
+            if (!in_msg)
+            {
+                if (line.starts_with("parent "))
+                    cur.parents.push_back(std::string{line.substr(7)});
+                else if (line.starts_with("author "))
+                {
+                    const std::string a{line.substr(7)};
+                    const size_t lt = a.rfind(" <");
+                    const size_t gt = lt == std::string::npos ? std::string::npos : a.find("> ", lt);
+                    if (lt != std::string::npos && gt != std::string::npos)
+                    {
+                        cur.author = a.substr(0, lt);
+                        cur.email = a.substr(lt + 2, gt - lt - 2);
+                        const std::string rest = a.substr(gt + 2); // "1712345678 +0000"
+                        const size_t sp = rest.find(' ');
+                        cur.epoch = to_ll(sp == std::string::npos ? rest : rest.substr(0, sp));
+                    }
+                    else
+                        cur.author = a;
+                }
+                else if (line.empty())
+                    in_msg = true;
+                continue;
+            }
+            msg.append(line.data(), line.size());
+            msg.push_back('\n');
+        }
+        flush();
+        return commits;
+    }
+
     inline json do_git_log(const json &args, const std::string &default_cwd)
     {
         const auto opened = repo_at(args, default_cwd);
         if (!opened)
             return opened.error();
         const repo_info &repo = *opened;
-        long long limit = jint(args, "limit", 5);
+        long long limit = jint(args, "limit", 20);
         if (limit < 1)
             limit = 1;
-        if (limit > 100)
-            limit = 100;
+        if (limit > 500)
+            limit = 500;
+        long long skip = jint(args, "skip", 0);
+        if (skip < 0)
+            skip = 0;
 
-        proc r = run_git(repo.top, "log -n " + std::to_string(limit) + " --pretty=raw --no-color", 60.0);
+        std::string cmd = "log -n " + std::to_string(limit) + " --pretty=raw --no-color";
+        if (skip > 0)
+            cmd += " --skip " + std::to_string(skip);
+        proc r = run_git(repo.top, cmd, 90.0);
         if (!r.launched)
             return fail("failed to start git");
         if (r.code != 0)
@@ -1036,80 +1147,57 @@ namespace app::tools
             {
                 json out = ok();
                 out["commits"] = json::array();
+                out["skip"] = skip;
                 return out;
             }
             return fail(e);
         }
 
-        struct commit
+        const std::vector<raw_commit> commits = parse_raw_commits(r.out);
+
+        // branch/tag/remote labels per commit: show-ref has no %…% placeholders
+        // (the command line passes through cmd.exe, which would expand them)
+        std::map<std::string, std::vector<std::string>> refs;
         {
-            std::string hash, author, subject;
-            long long epoch = 0;
-        };
-        std::vector<commit> commits;
-        commit cur;
-        bool in_msg = false;
-        for (const std::string_view line : cell::text::lines(r.out))
-        {
-            if (line.starts_with("commit "))
-            {
-                if (!cur.hash.empty())
-                    commits.push_back(cur);
-                cur = commit{};
-                cur.hash = line.substr(7);
-                in_msg = false;
-                continue;
-            }
-            if (cur.hash.empty())
-                continue;
-            if (!in_msg)
-            {
-                if (line.starts_with("author "))
+            proc rr = run_git(repo.top, "show-ref", 45.0);
+            if (rr.launched && rr.code == 0)
+                for (const std::string_view line : cell::text::lines(rr.out))
                 {
-                    // "Name <mail> 1712345678 +0000"
-                    const std::string_view a = line.substr(7);
-                    const size_t sp2 = a.rfind(' ');
-                    if (sp2 != std::string_view::npos && sp2 > 0)
-                    {
-                        const std::string_view rest = a.substr(0, sp2);
-                        const size_t sp1 = rest.rfind(' ');
-                        if (sp1 != std::string_view::npos)
+                    const size_t sp = line.find(' ');
+                    if (sp == std::string_view::npos || line.size() <= sp + 1)
+                        continue;
+                    std::string ref{line.substr(sp + 1)};
+                    if (ref.ends_with("^{}")) // peeled tag entries
+                        continue;
+                    static constexpr std::string_view prefixes[] = {"refs/heads/", "refs/remotes/", "refs/tags/"};
+                    for (auto p : prefixes)
+                        if (ref.starts_with(p))
                         {
-                            cur.epoch = to_ll(rest.substr(sp1 + 1));
-                            std::string name{rest.substr(0, sp1)};
-                            if (const size_t lt = name.rfind(" <"); lt != std::string::npos)
-                                name.resize(lt);
-                            cur.author = std::move(name);
+                            ref = ref.substr(p.size());
+                            break;
                         }
-                    }
+                    refs[std::string{line.substr(0, sp)}].push_back(std::move(ref));
                 }
-                else if (line.empty())
-                    in_msg = true;
-                continue;
-            }
-            if (cur.subject.empty())
-            {
-                std::string_view subj = line;
-                if (subj.starts_with("    ")) // the message body is indented
-                    subj.remove_prefix(4);
-                subj = cell::text::trim_view(subj);
-                if (!subj.empty())
-                    cur.subject = subj;
-            }
         }
-        if (!cur.hash.empty())
-            commits.push_back(cur);
 
         json arr = json::array();
         for (const auto &c : commits)
-            arr.push_back({{"hash", c.hash},
-                           {"short", c.hash.substr(0, std::min<size_t>(10, c.hash.size()))},
-                           {"subject", c.subject},
-                           {"author", c.author},
-                           {"time", iso_utc(c.epoch)},
-                           {"rel", rel_time(c.epoch)}});
+        {
+            json e = {{"hash", c.hash},
+                      {"short", c.hash.substr(0, std::min<size_t>(10, c.hash.size()))},
+                      {"subject", c.subject},
+                      {"author", c.author},
+                      {"email", c.email},
+                      {"time", iso_utc(c.epoch)},
+                      {"rel", rel_time(c.epoch)}};
+            e["parents"] = c.parents;
+            auto it = refs.find(c.hash);
+            e["refs"] = it == refs.end() ? json::array() : json(it->second);
+            arr.push_back(std::move(e));
+        }
         json out = ok();
         out["commits"] = std::move(arr);
+        out["skip"] = skip;
         return out;
     }
 
@@ -1259,6 +1347,530 @@ namespace app::tools
         if (r.code != 0)
             return fail(git_error_text(r));
         out["root"] = native_str(base);
+        return out;
+    }
+
+    // =====================================================================
+    //  git write / network verbs (the Git panel's stage → commit → sync path)
+    //
+    //  Same isolation rules as the read-only verbs: every path is canonicalised
+    //  and must stay inside the worktree; branch and remote names stay on their
+    //  whitelists; the commit message travels through a temp file because the
+    //  command line goes through cmd.exe (quotes, %, ^ and newlines would be
+    //  mangled). Hooks are never skipped — a failing pre-commit hook surfaces
+    //  its output verbatim.
+    // =====================================================================
+    inline bool git_pathspecs(const json &args, const repo_info &repo, bool &all,
+                              std::vector<std::string> &rels, std::string &err)
+    {
+        all = jbool(args, "all", false);
+        std::vector<std::string> raw;
+        if (args.contains("paths") && args["paths"].is_array())
+            for (const auto &p : args["paths"])
+                if (p.is_string())
+                    raw.push_back(p.get<std::string>());
+        const std::string single = cell::text::trim(jstr(args, "path"));
+        if (!single.empty())
+            raw.push_back(single);
+        for (const auto &s0 : raw)
+        {
+            const std::string s = cell::text::trim(s0);
+            if (s.empty())
+                continue;
+            fs::path p = s;
+            fs::path abs = p.is_absolute() ? p : repo.top / p;
+            abs = abs.lexically_normal();
+            std::error_code ec;
+            const fs::path canon = fs::weakly_canonical(abs, ec);
+            const fs::path check = ec ? abs : canon; // a deleted path still normalises
+            if (!path_under(repo.top, check) || norm_key(check) == norm_key(repo.top))
+            {
+                err = "path escapes the repository: " + s;
+                return false;
+            }
+            std::error_code ec2;
+            const fs::path rel = fs::relative(check, repo.top, ec2);
+            const std::string rs = ec2 ? std::string() : rel.generic_string();
+            if (rs.empty() || rs == ".")
+            {
+                err = "invalid path: " + s;
+                return false;
+            }
+            rels.push_back(rs);
+        }
+        if (!all && rels.empty())
+        {
+            err = "nothing selected: pass paths or all";
+            return false;
+        }
+        return true;
+    }
+
+    inline std::string git_pathspec_args(const std::vector<std::string> &rels)
+    {
+        std::string s = " --";
+        for (const auto &p : rels)
+            s += " " + quote_arg(p);
+        return s;
+    }
+
+    inline bool git_has_head(const fs::path &top)
+    {
+        proc r = run_git(top, "rev-parse --verify --quiet HEAD", 20.0);
+        return r.launched && r.code == 0 && !cell::text::trim(r.out).empty();
+    }
+
+    inline bool remote_name_ok(const std::string &r)
+    {
+        if (r.empty() || r.size() > 64)
+            return false;
+        for (unsigned char c : r)
+            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                  c == '.' || c == '_' || c == '-'))
+                return false;
+        return true;
+    }
+
+    inline bool hex_rev_ok(const std::string &s)
+    {
+        if (s.size() < 4 || s.size() > 40)
+            return false;
+        for (char c : s)
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                return false;
+        return true;
+    }
+
+    inline json do_git_stage(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        std::vector<std::string> rels;
+        bool all = false;
+        std::string err;
+        if (!git_pathspecs(args, repo, all, rels, err))
+            return fail(err);
+        const std::string cmd = all ? "add -A" : "add -A" + git_pathspec_args(rels);
+        proc r = run_git(repo.top, cmd, 120.0);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+        json out = ok();
+        out["count"] = (long long)rels.size();
+        return out;
+    }
+
+    inline json do_git_unstage(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        std::vector<std::string> rels;
+        bool all = false;
+        std::string err;
+        if (!git_pathspecs(args, repo, all, rels, err))
+            return fail(err);
+        const std::string spec = all ? std::string(" -- .") : git_pathspec_args(rels);
+        proc r;
+        if (git_has_head(repo.top))
+        {
+            // restore --staged (git ≥ 2.23) with the older reset fallback
+            r = run_git(repo.top, "restore --staged" + spec, 120.0);
+            if (r.launched && r.code != 0)
+                r = run_git(repo.top, "reset -q HEAD" + spec, 120.0);
+        }
+        else // unborn branch: HEAD does not exist, clear the index directly
+            r = run_git(repo.top, "rm -r --cached --quiet" + spec, 120.0);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+        json out = ok();
+        out["count"] = (long long)rels.size();
+        return out;
+    }
+
+    inline json do_git_discard(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        std::vector<std::string> rels;
+        bool all = false;
+        std::string err;
+        if (!git_pathspecs(args, repo, all, rels, err))
+            return fail(err);
+
+        json out = ok();
+        if (all)
+        {
+            proc r = run_git(repo.top, "restore --worktree -- .", 120.0);
+            if (!r.launched || r.code != 0)
+                r = run_git(repo.top, "checkout -- .", 120.0);
+            if (!r.launched)
+                return fail("failed to start git");
+            if (r.code != 0)
+                return fail(git_error_text(r));
+            proc c = run_git(repo.top, "clean -fd -- .", 120.0);
+            if (!c.launched)
+                return fail("failed to start git");
+            if (c.code != 0)
+                return fail(git_error_text(c));
+            out["paths"] = json::array();
+            return out;
+        }
+        json done = json::array();
+        for (const auto &rel : rels)
+        {
+            const proc ls = run_git(repo.top, "ls-files --error-unmatch -- " + quote_arg(rel), 30.0);
+            const bool tracked = ls.launched && ls.code == 0;
+            proc r = tracked ? run_git(repo.top, "restore --worktree -- " + quote_arg(rel), 60.0)
+                             : run_git(repo.top, "clean -f -- " + quote_arg(rel), 60.0);
+            if (tracked && (!r.launched || r.code != 0))
+                r = run_git(repo.top, "checkout -- " + quote_arg(rel), 60.0);
+            if (!r.launched)
+                return fail("failed to start git");
+            if (r.code != 0)
+                return fail(git_error_text(r));
+            done.push_back(rel);
+        }
+        out["paths"] = std::move(done);
+        return out;
+    }
+
+    inline json do_git_commit(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+
+        std::string raw = jstr(args, "message");
+        std::string msg;
+        msg.reserve(raw.size() + 1);
+        for (size_t i = 0; i < raw.size(); ++i)
+        {
+            if (raw[i] == '\r')
+            {
+                if (i + 1 < raw.size() && raw[i + 1] == '\n')
+                    continue;
+                msg.push_back('\n');
+            }
+            else
+                msg.push_back(raw[i]);
+        }
+        while (!msg.empty() && (msg.back() == '\n' || msg.back() == ' ' || msg.back() == '\t'))
+            msg.pop_back();
+        if (cell::text::trim(msg).empty())
+            return fail("commit message is empty");
+        msg.push_back('\n');
+
+        if (jbool(args, "all", false))
+        {
+            proc a = run_git(repo.top, "add -A", 120.0);
+            if (!a.launched)
+                return fail("failed to start git");
+            if (a.code != 0)
+                return fail(git_error_text(a));
+        }
+
+        // message → temp file: quotes, %…% and newlines would be mangled by cmd.exe
+        static std::atomic<unsigned long long> seq{0};
+        std::error_code ec;
+        fs::path dir = fs::temp_directory_path(ec);
+        if (ec || dir.empty())
+            dir = repo.top; // last resort: inside the worktree, removed below
+        const fs::path file = dir / std::format("cell-commit-{}-{:x}.txt",
+                                                (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                    std::chrono::system_clock::now().time_since_epoch())
+                                                    .count(),
+                                                (unsigned long long)seq++);
+        {
+            std::ofstream f(file, std::ios::binary | std::ios::trunc);
+            if (!f)
+                return fail("cannot write the commit message file");
+            f.write(msg.data(), (std::streamsize)msg.size());
+        }
+        std::string cmd = "commit -F " + quote_arg(native_str(file));
+        if (jbool(args, "amend", false))
+            cmd += " --amend";
+        proc r = run_git(repo.top, cmd, 180.0);
+        std::error_code rmec;
+        fs::remove(file, rmec);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+
+        json out = ok();
+        out["output"] = cell::text::trim(!r.out.empty() ? r.out : r.err);
+        cap_text(out["output"].get_ref<std::string &>(), 4000);
+        proc h = run_git(repo.top, "log -1 --pretty=raw --no-color", 30.0);
+        if (h.launched && h.code == 0)
+        {
+            const std::vector<raw_commit> last = parse_raw_commits(h.out);
+            if (!last.empty())
+            {
+                out["hash"] = last.front().hash;
+                out["short"] = last.front().hash.substr(0, std::min<size_t>(10, last.front().hash.size()));
+                out["subject"] = last.front().subject;
+            }
+        }
+        return out;
+    }
+
+    inline json do_git_show(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        const std::string hash = cell::text::trim(jstr(args, "hash"));
+        if (!hex_rev_ok(hash))
+            return fail("invalid commit hash");
+
+        proc mr = run_git(repo.top, "show -s --no-color --pretty=raw " + hash, 60.0);
+        if (!mr.launched)
+            return fail("failed to start git");
+        if (mr.code != 0)
+            return fail(git_error_text(mr));
+        const std::vector<raw_commit> meta = parse_raw_commits(mr.out, true);
+        if (meta.empty())
+            return fail("commit not found: " + hash);
+        const raw_commit &c = meta.front();
+
+        json refs = json::array();
+        {
+            proc rr = run_git(repo.top, "show-ref", 45.0);
+            if (rr.launched && rr.code == 0)
+                for (const std::string_view line : cell::text::lines(rr.out))
+                {
+                    const size_t sp = line.find(' ');
+                    if (sp == std::string_view::npos || line.size() <= sp + 1)
+                        continue;
+                    if (line.substr(0, sp) != c.hash)
+                        continue;
+                    std::string ref{line.substr(sp + 1)};
+                    if (ref.ends_with("^{}"))
+                        continue;
+                    static constexpr std::string_view prefixes[] = {"refs/heads/", "refs/remotes/", "refs/tags/"};
+                    for (auto p : prefixes)
+                        if (ref.starts_with(p))
+                        {
+                            ref = ref.substr(p.size());
+                            break;
+                        }
+                    refs.push_back(std::move(ref));
+                }
+        }
+
+        // files: name-status carries the letter, numstat the +/- counts
+        std::map<std::string, json> files;
+        auto touch = [&](const std::string &p) -> json &
+        {
+            auto it = files.find(p);
+            if (it == files.end())
+                it = files.emplace(p, json{{"path", p}, {"status", "M"}, {"add", 0}, {"del", 0}, {"binary", false}}).first;
+            return it->second;
+        };
+        {
+            proc ns = run_git(repo.top, "show --format= --name-status --no-renames " + hash, 120.0);
+            if (ns.launched && ns.code == 0)
+                for (const std::string_view line : cell::text::lines(ns.out))
+                {
+                    const size_t tab = line.find('\t');
+                    if (tab == std::string_view::npos || tab + 1 >= line.size())
+                        continue;
+                    const std::string letter{line.substr(0, tab)};
+                    json &f = touch(unquote_git_path(line.substr(tab + 1)));
+                    f["status"] = letter.empty() ? "M" : letter.substr(0, 1);
+                }
+            proc nu = run_git(repo.top, "show --format= --numstat --no-renames " + hash, 120.0);
+            if (nu.launched && nu.code == 0)
+                for (const std::string_view line : cell::text::lines(nu.out))
+                {
+                    const size_t t1 = line.find('\t');
+                    if (t1 == std::string_view::npos)
+                        continue;
+                    const size_t t2 = line.find('\t', t1 + 1);
+                    if (t2 == std::string_view::npos)
+                        continue;
+                    const std::string_view a = line.substr(0, t1), d = line.substr(t1 + 1, t2 - t1 - 1);
+                    json &f = touch(unquote_git_path(line.substr(t2 + 1)));
+                    if (a == "-" || d == "-")
+                        f["binary"] = true;
+                    else
+                    {
+                        f["add"] = to_ll(a);
+                        f["del"] = to_ll(d);
+                    }
+                }
+        }
+        json farr = json::array();
+        for (auto &[p, f] : files)
+            farr.push_back(std::move(f));
+
+        json out = ok();
+        out["hash"] = c.hash;
+        out["short"] = c.hash.substr(0, std::min<size_t>(10, c.hash.size()));
+        out["author"] = c.author;
+        out["email"] = c.email;
+        out["time"] = iso_utc(c.epoch);
+        out["rel"] = rel_time(c.epoch);
+        out["subject"] = c.subject;
+        out["body"] = c.body;
+        out["parents"] = c.parents;
+        out["refs"] = std::move(refs);
+        out["files"] = std::move(farr);
+
+        std::string relpath;
+        const std::string patharg = cell::text::trim(jstr(args, "path"));
+        if (!patharg.empty())
+        {
+            fs::path p(patharg);
+            fs::path abs = p.is_absolute() ? p : repo.top / p;
+            abs = abs.lexically_normal();
+            if (!path_under(repo.top, abs) || norm_key(abs) == norm_key(repo.top))
+                return fail("path escapes the repository: " + patharg);
+            std::error_code ec;
+            const fs::path rel = fs::relative(abs, repo.top, ec);
+            if (ec || rel.empty())
+                return fail("invalid path: " + patharg);
+            relpath = rel.generic_string();
+        }
+        if (!relpath.empty() || jbool(args, "patch", false))
+        {
+            std::string cmd = "show --format= --patch --no-renames " + hash;
+            if (!relpath.empty())
+                cmd += " -- " + quote_arg(relpath);
+            proc pr = run_git(repo.top, cmd, 120.0);
+            if (!pr.launched)
+                return fail("failed to start git");
+            if (pr.code != 0)
+                return fail(git_error_text(pr));
+            std::string patch = pr.out;
+            const bool truncated = cap_text(patch, 256 * 1024);
+            out["patch"] = std::move(patch);
+            out["truncated"] = truncated;
+            out["binary"] = pr.out.find("Binary files ") != std::string::npos ||
+                            pr.out.find("GIT binary patch") != std::string::npos;
+        }
+        return out;
+    }
+
+    inline json do_git_checkout(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        const std::string branch = cell::text::trim(jstr(args, "branch"));
+        std::string berr;
+        if (!branch_name_ok(branch, berr))
+            return fail(berr);
+        const bool create = jbool(args, "create", false);
+        proc r = run_git(repo.top, std::string("checkout ") + (create ? "-b " : "") + quote_arg(branch), 120.0);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+        json out = ok();
+        proc c = run_git(repo.top, "branch --show-current", 30.0);
+        out["branch"] = c.launched && c.code == 0 ? cell::text::trim(c.out) : branch;
+        out["created"] = create;
+        return out;
+    }
+
+    inline json do_git_fetch(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        const std::string remote = cell::text::trim(jstr(args, "remote"));
+        if (!remote.empty() && !remote_name_ok(remote))
+            return fail("invalid remote name");
+        const std::string cmd = "fetch --prune" + (remote.empty() ? std::string() : " " + quote_arg(remote));
+        proc r = run_git_net(repo.top, cmd, 240.0);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+        json out = ok();
+        out["output"] = cell::text::trim(!r.err.empty() ? r.err : r.out);
+        cap_text(out["output"].get_ref<std::string &>(), 4000);
+        return out;
+    }
+
+    inline json do_git_pull(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        const std::string remote = cell::text::trim(jstr(args, "remote"));
+        if (!remote.empty() && !remote_name_ok(remote))
+            return fail("invalid remote name");
+        std::string branch = cell::text::trim(jstr(args, "branch"));
+        std::string berr;
+        if (!branch.empty() && !branch_name_ok(branch, berr))
+            return fail(berr);
+        std::string cmd = "pull --no-edit";
+        if (!remote.empty())
+            cmd += " " + quote_arg(remote);
+        if (!branch.empty())
+            cmd += " " + quote_arg(branch);
+        proc r = run_git_net(repo.top, cmd, 240.0);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+        json out = ok();
+        out["output"] = cell::text::trim(!r.out.empty() ? r.out : r.err);
+        cap_text(out["output"].get_ref<std::string &>(), 4000);
+        return out;
+    }
+
+    inline json do_git_push(const json &args, const std::string &default_cwd)
+    {
+        const auto opened = repo_at(args, default_cwd);
+        if (!opened)
+            return opened.error();
+        const repo_info &repo = *opened;
+        std::string remote = cell::text::trim(jstr(args, "remote"));
+        if (remote.empty())
+            remote = "origin";
+        if (!remote_name_ok(remote))
+            return fail("invalid remote name");
+        const std::string branch = cell::text::trim(jstr(args, "branch"));
+        std::string berr;
+        const bool set_upstream = jbool(args, "set_upstream", false);
+        std::string cmd = "push";
+        if (set_upstream)
+        {
+            if (!branch_name_ok(branch, berr))
+                return fail("set_upstream needs a branch: " + berr);
+            cmd += " -u " + quote_arg(remote) + " " + quote_arg(branch);
+        }
+        else if (!branch.empty())
+        {
+            if (!branch_name_ok(branch, berr))
+                return fail(berr);
+            cmd += " " + quote_arg(remote) + " " + quote_arg(branch);
+        }
+        proc r = run_git_net(repo.top, cmd, 240.0);
+        if (!r.launched)
+            return fail("failed to start git");
+        if (r.code != 0)
+            return fail(git_error_text(r));
+        json out = ok();
+        out["output"] = cell::text::trim(!r.err.empty() ? r.err : r.out);
+        cap_text(out["output"].get_ref<std::string &>(), 4000);
         return out;
     }
 
@@ -1586,6 +2198,15 @@ namespace app::tools
         {"git.worktree.remove", do_git_worktree_remove},
         {"git.branches", do_git_branches},
         {"git.log", do_git_log},
+        {"git.show", do_git_show},
+        {"git.stage", do_git_stage},
+        {"git.unstage", do_git_unstage},
+        {"git.discard", do_git_discard},
+        {"git.commit", do_git_commit},
+        {"git.checkout", do_git_checkout},
+        {"git.fetch", do_git_fetch},
+        {"git.pull", do_git_pull},
+        {"git.push", do_git_push},
         {"git.numstat", do_git_numstat},
         {"git.diff", do_git_diff},
         {"git.init", do_git_init},
