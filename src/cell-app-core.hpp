@@ -3039,6 +3039,10 @@ namespace app
                 }
                 if (role != "assistant")
                     continue;
+                // tool calls carried by this message, in order: Anthropic-style
+                // transcripts keep them as tool_use blocks inside the content
+                // array; OpenAI-style ones use the top-level tool_calls field.
+                std::vector<std::string> names, args;
                 auto content = m.find("content");
                 if (content != m.end() && content->is_array())
                 {
@@ -3056,6 +3060,14 @@ namespace app
                             std::string body = b.value(bt, std::string());
                             if (!body.empty())
                                 out.push_back({{"role", "assistant"}, {"kind", "reasoning"}, {"text", elide(body)}});
+                            continue;
+                        }
+                        if (bt == "tool_use")
+                        {
+                            names.push_back(b.value("name", "tool"));
+                            auto in = b.find("input");
+                            args.push_back(in == b.end() ? ""
+                                                         : in->is_string() ? in->get<std::string>() : in->dump());
                             continue;
                         }
                         if (bt != "text")
@@ -3094,28 +3106,28 @@ namespace app
                         out.push_back({{"role", "assistant"}, {"kind", "assistant"}, {"text", elide(text)}});
                 }
                 auto tc = m.find("tool_calls");
-                if (tc == m.end() || !tc->is_array() || tc->empty())
-                    continue;
-                std::vector<std::string> names, args;
-                for (auto &c : *tc)
+                if (tc != m.end() && tc->is_array())
                 {
-                    if (!c.is_object())
-                        continue;
-                    std::string fn = "tool", a;
-                    if (c.contains("function") && c["function"].is_object())
+                    for (auto &c : *tc)
                     {
-                        fn = c["function"].value("name", "tool");
-                        a = c["function"].value("arguments", "");
+                        if (!c.is_object())
+                            continue;
+                        std::string fn = "tool", a;
+                        if (c.contains("function") && c["function"].is_object())
+                        {
+                            fn = c["function"].value("name", "tool");
+                            a = c["function"].value("arguments", "");
+                        }
+                        else
+                        {
+                            fn = c.value("name", "tool");
+                            auto in = c.find("input");
+                            if (in != c.end())
+                                a = in->is_string() ? in->get<std::string>() : in->dump();
+                        }
+                        names.push_back(fn);
+                        args.push_back(a);
                     }
-                    else
-                    {
-                        fn = c.value("name", "tool");
-                        auto in = c.find("input");
-                        if (in != c.end())
-                            a = in->is_string() ? in->get<std::string>() : in->dump();
-                    }
-                    names.push_back(fn);
-                    args.push_back(a);
                 }
                 if (names.empty())
                     continue;
