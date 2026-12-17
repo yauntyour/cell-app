@@ -5020,8 +5020,23 @@ namespace app
                 {
                     std::lock_guard<std::mutex> lk(cmd_mx);
                     workspace_ctx *c = target_ctx(args);
+                    bool opened = false;
                     if (!c)
-                        return fail("no workspace open");
+                    {
+                        // a sidebar group can point at a workspace that has no
+                        // open context yet (zero-workspace start or a closed
+                        // tab): open it on demand from the cwd index, the same
+                        // way session.select does
+                        const std::string ws = args.value("ws", "");
+                        const std::string dir = ws.empty() ? "" : cell::cwd_for_key(ws);
+                        if (dir.empty())
+                            return fail("no workspace open");
+                        std::string err;
+                        c = ensure_workspace(dir, &err);
+                        if (!c)
+                            return fail(err);
+                        opened = true;
+                    }
                     if (c->busy.load())
                         return fail("a turn is running - wait for it to finish");
                     std::string old_id = c->h.now().id();
@@ -5032,6 +5047,11 @@ namespace app
                     cfg.active_sessions[c->cwd_key] = c->h.now().id();
                     touch_session_usage(*c); // new session visible in usage at once
                     save_cfg(); // a crash must not lose the active session
+                    if (opened)
+                    {
+                        std::lock_guard<std::mutex> lk2(ctx_mx);
+                        active_ws = c->cwd_key;
+                    }
                     cell::sys::logger::instance().info("sess", std::format("new id={} previous={} kept=true ws={}", c->h.now().id(), old_id, c->cwd_key));
                     broadcast_state();
                     return ok();

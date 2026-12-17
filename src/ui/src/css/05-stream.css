@@ -309,6 +309,28 @@
 .tres .prose{font-size:12.5px;line-height:1.7}
 .tres details{margin:0}
 .tres-empty{font-size:11.5px;color:var(--fg4);padding:2px 0 4px}
+/* write/edit 工具卡：参数以 git diff 形式展示（+ 新增 / - 删除） */
+.tdiff{background:var(--code-bg);border:1px solid var(--line);border-radius:var(--radius-s);
+  overflow:hidden;font-family:var(--mono);font-size:11.5px;line-height:1.6}
+.tdiff-head{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);
+  background:color-mix(in srgb,var(--fg) 3%,transparent);color:var(--fg3)}
+.tdiff-path{min-width:0;flex:0 1 auto;color:var(--fg2)}
+.tdiff-mode{flex:none;padding:0 5px;border:1px solid var(--line);border-radius:var(--radius-xs);
+  font-size:10.5px;color:var(--fg4)}
+.tdiff-n{flex:none;font-size:11px}
+.tdiff-n.add{color:var(--add)}
+.tdiff-n.del{color:var(--del)}
+.tdiff-body{max-height:320px;overflow:auto;padding:4px 0}
+.tdiff-row{display:flex;align-items:flex-start;min-height:18px;padding-right:10px}
+.tdiff-row.add{background:color-mix(in srgb,var(--add) 12%,transparent)}
+.tdiff-row.del{background:color-mix(in srgb,var(--del) 12%,transparent)}
+.tdiff-sign{flex:none;width:22px;text-align:center;user-select:none;color:var(--fg4)}
+.tdiff-row.add .tdiff-sign{color:var(--add)}
+.tdiff-row.del .tdiff-sign{color:var(--del)}
+.tdiff-txt{flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;color:var(--fg2)}
+.tdiff-row.add .tdiff-txt{color:var(--add)}
+.tdiff-row.del .tdiff-txt{color:var(--del)}
+.tdiff-none,.tdiff-more{padding:3px 10px;font-size:11px;color:var(--fg4)}
 .tgbody .roundbar{margin:0;border-top:1px solid var(--line-soft,var(--line));padding:6px 12px;border-radius:0}
 
 /* ---- 5.6b 轮次条 --------------------------------------------------- */

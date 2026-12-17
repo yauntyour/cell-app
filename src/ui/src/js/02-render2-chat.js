@@ -2089,6 +2089,82 @@ function fillTwBody(node, m, plan, info, op, jobId) {
 }
 
 /* ---- 工具调用：紧凑行卡 ------------------------------------------- */
+/* write/edit 的参数以 git diff 形式展示：参数是 JSON 字符串，内容里的
+   \n、\t、\" 等先经 JSON.parse 还原成真实换行，再按 +/- 行铺开，替代
+   原来整段带转义序列的参数 JSON。                                        */
+const FILE_WRITE_TOOLS = /^(write|write_file|create_file)$/i;
+const FILE_EDIT_TOOLS = /^(edit|edit_file)$/i;
+const TD_MAX_ROWS = 200;
+function toolArgsObj(raw) {
+  if (raw && typeof raw === 'object') return raw;
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s || s[0] !== '{') return null;
+  try { const o = JSON.parse(s); return o && typeof o === 'object' ? o : null; } catch (e) { return null; }
+}
+function toolTextLines(v) {
+  const s = String(v == null ? '' : v).replace(/\r\n?/g, '\n');
+  if (!s) return [];
+  const lines = s.split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+function toolChangeView(m) {
+  const name = String(m.name || '');
+  const isWrite = FILE_WRITE_TOOLS.test(name);
+  const isEdit = FILE_EDIT_TOOLS.test(name);
+  if (!isWrite && !isEdit) return null;
+  const a = toolArgsObj(m.args);
+  if (!a) return null;
+  const rows = [];
+  let mode = '';
+  if (isWrite) {
+    for (const t of toolTextLines(a.content)) rows.push({ sign: '+', text: t });
+  } else {
+    mode = String(a.mode || 'replace').toLowerCase();
+    if (mode === 'query') return null; // 只读查询没有改动：照原样铺参数
+    const search = toolTextLines(a.search), content = toolTextLines(a.content);
+    if (mode === 'replace') {
+      for (const t of search) rows.push({ sign: '-', text: t });
+      for (const t of content) rows.push({ sign: '+', text: t });
+    } else if (mode === 'insert' || mode === 'append') {
+      for (const t of content) rows.push({ sign: '+', text: t });
+    } else if (mode === 'delete') {
+      for (const t of search) rows.push({ sign: '-', text: t });
+    } else return null;
+  }
+  const box = el('div', 'tdiff');
+  const head = el('div', 'tdiff-head');
+  const path = String(a.path || '（未知路径）');
+  const pathEl = el('span', 'tdiff-path mono trunc', path);
+  pathEl.title = path;
+  head.appendChild(pathEl);
+  if (mode) head.appendChild(el('span', 'tdiff-mode mono', mode));
+  head.appendChild(el('span', 'grow'));
+  const addN = rows.filter(r => r.sign === '+').length, delN = rows.length - addN;
+  if (delN) head.appendChild(el('span', 'tdiff-n del', '-' + delN));
+  if (addN) head.appendChild(el('span', 'tdiff-n add', '+' + addN));
+  box.appendChild(head);
+  const body = el('div', 'tdiff-body mono');
+  if (!rows.length) {
+    let note = '（空内容）';
+    if (isEdit && mode === 'delete' && (a.from || a.to))
+      note = '（删除第 ' + (a.from || '?') + (a.to ? '–' + a.to : '') + ' 行）';
+    body.appendChild(el('div', 'tdiff-none', note));
+  } else {
+    const shown = rows.slice(0, TD_MAX_ROWS);
+    let html = '';
+    for (const r of shown) {
+      html += '<div class="tdiff-row ' + (r.sign === '+' ? 'add' : 'del') + '">'
+        + '<span class="tdiff-sign">' + r.sign + '</span>'
+        + '<span class="tdiff-txt">' + esc(r.text) + '</span></div>';
+    }
+    if (rows.length > shown.length)
+      html += '<div class="tdiff-more">… 其余 ' + (rows.length - shown.length) + ' 行未显示</div>';
+    body.innerHTML = html;
+  }
+  box.appendChild(body);
+  return box;
+}
 function makeTool(m) {
   // Teamwork 工具走结构化卡片（见上节）
   if (isTwTool(m)) return makeTwTool(m);
@@ -2172,14 +2248,20 @@ function updateTool(node, m) {
   if (node._body) {
     if (!node.__filled) {
       node.__filled = true;
-      const argsLbl = el('div', 'tbody-lbl', '参数');
-      const args = el('pre', 'targs');
-      const raw = m.args == null ? '' : String(m.args);
-      args.textContent = raw.length > 4000 ? raw.slice(0, 4000) + '\n…' : raw;
+      const change = toolChangeView(m);
+      if (change) {
+        node._body.appendChild(el('div', 'tbody-lbl', '改动'));
+        node._body.appendChild(change);
+      } else {
+        const argsLbl = el('div', 'tbody-lbl', '参数');
+        const args = el('pre', 'targs');
+        const raw = m.args == null ? '' : String(m.args);
+        args.textContent = raw.length > 4000 ? raw.slice(0, 4000) + '\n…' : raw;
+        node._body.appendChild(argsLbl);
+        node._body.appendChild(args);
+      }
       const resLbl = el('div', 'tbody-lbl', '结果');
       const res = el('div', 'tres prose');
-      node._body.appendChild(argsLbl);
-      node._body.appendChild(args);
       node._body.appendChild(resLbl);
       node._body.appendChild(res);
       node._res = res;
