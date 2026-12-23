@@ -45,6 +45,13 @@ const Mock = {
     { id: 't2', tid: '77c02e', cmd: 'python -m http.server 8000', wd: 'D:\\Developments\\CXX\\cell-app', session: 'sms0001-1-mock',
       running: false, exit: 0, elapsed: 46,
       tail: 'Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...\n127.0.0.1 - - [02/Nov/2026 17:52:31] "GET / HTTP/1.1" 200 -\n' },
+    // 同 cwd 其他会话的任务：浮层里归入「同 cwd 其他会话」分区（不再混进本会话）
+    { id: 't3', tid: '9a2b4d', cmd: 'npm run test -- --watch', wd: 'D:\\Developments\\CXX\\cell-app', session: 'sms0001-2-mock',
+      running: false, exit: 1, elapsed: 22,
+      tail: ' FAIL  src/app.test.ts\n  × renders task popup\nTests: 1 failed, 12 passed\n' },
+    { id: 't4', tid: '4c18e2', cmd: 'node scripts/dev-watch.js', wd: 'D:\\Developments\\CXX\\cell-app', session: 'sms0001-3-mock',
+      running: true, exit: -1, elapsed: 310,
+      tail: 'watching D:\\Developments\\CXX\\cell-app\\src ...\nchange: src/ui/src/js/08d-tasks.js\n' },
   ],
   // 真实核心的 model_label() 是「供应商:模型」：演示模式照抄这个形状，
   // 输入栏圆钮只显示冒号后面的模型名（供应商在底部状态行里）

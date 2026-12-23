@@ -393,19 +393,22 @@ function paintNav() {
 }
 
 function tabMenu(ev, ws) {
-  const m = $('#ctxmenu');
-  const items = [
-    { t: '复制工作区路径', f: () => { const c = cwdOf(ws); if (c) writeClipboard(c).then(ok => toast(ok ? '已复制路径' : '复制失败', ok ? 'ok' : 'bad')); } },
-    { t: '在 Git 面板查看', f: () => openDock('git') },
-    { t: '重新加载状态', f: () => resync() },
-    { t: '关闭工作区', f: () => closeWorkspace(ws) },
-  ];
-  m.replaceChildren(...items.map(it => { const b = el('button', null, it.t); b.onclick = () => { hideCtx(); it.f(); }; return b; }));
-  m.style.left = ev.clientX + 'px'; m.style.top = ev.clientY + 'px';
-  m.style.display = 'block';
-  setTimeout(() => document.addEventListener('click', hideCtx, { once: true }), 0);
+  const c = cwdOf(ws);
+  if (typeof ctxMenuOpen !== 'function') return;
+  ctxMenuOpen([
+    { icon: 'copy', label: '复制工作区路径', disabled: !c, run: () => {
+      if (c) writeClipboard(c).then(ok => toast(ok ? '已复制路径' : '复制失败', ok ? 'ok' : 'bad'));
+    } },
+    { icon: 'gitBranch', label: '在 Git 面板查看', run: () => openDock('git') },
+    { icon: 'refresh', label: '重新加载状态', run: () => resync() },
+    { sep: true },
+    { icon: 'x', label: '关闭工作区', danger: true, run: () => closeWorkspace(ws) },
+  ], ev.clientX, ev.clientY);
 }
-function hideCtx() { const m = $('#ctxmenu'); m.style.display = 'none'; }
+function hideCtx() {
+  if (typeof ctxMenuClose === 'function') ctxMenuClose();
+  else { const m = $('#ctxmenu'); if (m) m.style.display = 'none'; }
+}
 
 async function closeWorkspace(ws) {
   const t = S.tabs.get(ws);

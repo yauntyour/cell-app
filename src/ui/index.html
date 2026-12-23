@@ -3072,27 +3072,37 @@ mark{background:var(--accent-soft);color:var(--accent);border-radius:3px;padding
   .searchbox-lg{height:min(640px,86vh)}
 }
 
-/* ---- 右键菜单 #ctxmenu --------------------------------------------- */
-#ctxmenu{position:fixed;z-index:130;display:none;min-width:180px;max-width:320px;
-  padding:4px;background:var(--panel2);border:1px solid var(--line2);
-  border-radius:var(--radius-s);box-shadow:var(--shadow);
-  animation:popIn 140ms var(--ease)}
-#ctxmenu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;
-  padding:7px 10px;border-radius:6px;font-size:12.5px;color:var(--fg2);
+/* ---- 右键菜单 #ctxmenu（自绘，替代 WebView2 原生菜单） ----------------
+   玻璃浮层：与 .usage-pop / .tabmenu 同一层材质（--glass-float + 浮层磨砂），
+   顶部一道极淡的受光，行 = 14px 图标 + 标签 + 右侧等宽感快捷键。        */
+#ctxmenu{position:fixed;z-index:180;display:none;min-width:196px;max-width:340px;
+  padding:5px;border-radius:12px;border:1px solid var(--line2);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--fg) 6%,transparent),transparent 46%),
+    var(--glass-float);
+  -webkit-backdrop-filter:var(--glass-float-blur);backdrop-filter:var(--glass-float-blur);
+  box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.10);
+  animation:popIn 130ms var(--ease);outline:none}
+#ctxmenu button{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 9px;
+  text-align:left;border-radius:7px;font-size:12.5px;color:var(--fg2);white-space:nowrap;
   transition:background var(--dur) var(--ease),color var(--dur) var(--ease)}
-#ctxmenu button:hover{background:var(--raise);color:var(--fg)}
-#ctxmenu button.danger{color:var(--bad)}
-#ctxmenu button.danger:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);
-  color:var(--bad)}
+#ctxmenu button:hover,#ctxmenu button:focus-visible{background:var(--raise2);color:var(--fg);outline:none}
+#ctxmenu button:disabled{opacity:.36;pointer-events:none}
 #ctxmenu button .uico{width:14px;height:14px;flex:none;color:var(--fg3)}
-#ctxmenu button:hover .uico{color:currentColor}
+#ctxmenu button:hover .uico,#ctxmenu button:focus-visible .uico{color:currentColor}
+#ctxmenu .mlabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#ctxmenu .mkbd{flex:none;margin-left:20px;font-size:10.5px;letter-spacing:.02em;color:var(--fg4)}
+#ctxmenu button:hover .mkbd,#ctxmenu button:focus-visible .mkbd{color:var(--fg3)}
+#ctxmenu .sep{height:1px;margin:4px 6px;background:var(--line)}
+#ctxmenu button.danger{color:var(--bad)}
+#ctxmenu button.danger:hover,#ctxmenu button.danger:focus-visible{
+  background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+#ctxmenu button.danger .uico{color:var(--bad)}
 #ctxmenu .mhead{font-size:10.5px;font-weight:700;letter-spacing:.05em;color:var(--fg3);
   padding:7px 10px 4px}
 #ctxmenu .mlist{max-height:280px;overflow-y:auto}
 #ctxmenu .mrow{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 #ctxmenu .mpath{font-family:var(--mono);font-size:10.5px;color:var(--fg4);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ctxmenu .sep{height:1px;background:var(--line);margin:4px 6px}
 
 /* 通用浮层兜底：Spinner（搜索正在加载）。只作用于独立 span，
    避免把 .spin 加到按钮上时把按钮缩成圆环 */
@@ -3744,6 +3754,15 @@ button.gp-commit:focus-visible{outline:2px solid var(--accent-soft);outline-offs
 .tk-group.cur > .tk-ghead .tk-gname{color:var(--fg2)}
 .tk-gcnt{flex:none;font-family:var(--mono);font-size:10px;color:var(--fg4)}
 .tk-gitems{padding:1px 0 3px 6px}
+
+/* 分区（进行中 / 已完成 / 同 cwd 其他会话） */
+.tk-sec + .tk-sec{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.tk-sec.done > .tk-ghead .tk-gname,.tk-sec.other > .tk-ghead .tk-gname{color:var(--fg2)}
+.tk-sec.done .tk-cmd{color:var(--fg2)}
+.tk-subgroup + .tk-subgroup{margin-top:3px}
+.tk-subhead{display:flex;align-items:center;gap:6px;padding:4px 7px 1px;
+  color:var(--fg3);font-size:10.5px;font-weight:600}
+.tk-subname{flex:1;min-width:0}
 
 .task-item{border-radius:var(--radius-s)}
 .task-item + .task-item{margin-top:2px}
@@ -5022,6 +5041,9 @@ const ICON_PATHS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   circle: '<circle cx="12" cy="12" r="9"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',
+  paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
+  selectAll: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 10h6M9 14h6"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   play: '<path d="m7 4 14 8-14 8V4Z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
@@ -5262,7 +5284,7 @@ const S = {
   providers: [], settings: {}, workspaces: [], sessions: [], sessionsTotal: 0, models: [],
   skills: [], skillsRoot: '',   // /skills、/skill 共用（启动时拉一次，/skills 强制刷新）
   usages: null, usagesLoading: false, usagesOpen: false, usagesPending: false, // 用量缓存（usages.summary）+ 左侧栏收纳浮层是否展开 + 加载中又来的强刷
-  tasks: [], tasksAt: 0, tasksOpen: false, tasksShown: null, tasksOpenGroups: new Set(), // 后台任务（tasks.list / tasks 事件）+ 收到列表的时刻 + 浮层是否展开 + 展开输出的任务 id + 浮层里按会话展开的分组
+  tasks: [], tasksAt: 0, tasksOpen: false, tasksShown: null, tasksOpenGroups: new Set(), // 后台任务（tasks.list / tasks 事件）+ 收到列表的时刻 + 浮层是否展开 + 展开输出的任务 id + 任务浮层里展开的分区（sec:run / sec:done / sec:other）
   connected: true, everConnected: false,
   dock: 'teamwork', dockOpen: false, settingsOpen: false, skillsOpen: false, flowlinkOpen: false,
   flowWorkspaces: [],      // FlowLink 工作区（远程工作区，执行在对端）
@@ -5446,6 +5468,24 @@ function fallbackClip(text) {
     return navigator.clipboard.writeText(text).then(() => true, () => execCopy(text));
   }
   return Promise.resolve(execCopy(text));
+}
+/* 读剪贴板文本：桌面壳的 host_clipboard_read（Win32 CF_UNICODETEXT）优先，
+   与写入同一条原生通道；纯浏览器没有该绑定，退回 Clipboard API。 */
+function readClipboard() {
+  if (typeof window.host_clipboard_read === 'function') {
+    try {
+      const p = window.host_clipboard_read();
+      return Promise.resolve(p).then(
+        r => (r && r.ok && typeof r.text === 'string') ? r.text : fallbackClipRead(),
+        () => fallbackClipRead());
+    } catch (e) { return fallbackClipRead(); }
+  }
+  return fallbackClipRead();
+}
+function fallbackClipRead() {
+  if (navigator.clipboard && navigator.clipboard.readText)
+    return navigator.clipboard.readText().then(t => String(t == null ? '' : t), () => '');
+  return Promise.resolve('');
 }
 function execCopy(text) {
   try {
@@ -6911,19 +6951,22 @@ function paintNav() {
 }
 
 function tabMenu(ev, ws) {
-  const m = $('#ctxmenu');
-  const items = [
-    { t: '复制工作区路径', f: () => { const c = cwdOf(ws); if (c) writeClipboard(c).then(ok => toast(ok ? '已复制路径' : '复制失败', ok ? 'ok' : 'bad')); } },
-    { t: '在 Git 面板查看', f: () => openDock('git') },
-    { t: '重新加载状态', f: () => resync() },
-    { t: '关闭工作区', f: () => closeWorkspace(ws) },
-  ];
-  m.replaceChildren(...items.map(it => { const b = el('button', null, it.t); b.onclick = () => { hideCtx(); it.f(); }; return b; }));
-  m.style.left = ev.clientX + 'px'; m.style.top = ev.clientY + 'px';
-  m.style.display = 'block';
-  setTimeout(() => document.addEventListener('click', hideCtx, { once: true }), 0);
+  const c = cwdOf(ws);
+  if (typeof ctxMenuOpen !== 'function') return;
+  ctxMenuOpen([
+    { icon: 'copy', label: '复制工作区路径', disabled: !c, run: () => {
+      if (c) writeClipboard(c).then(ok => toast(ok ? '已复制路径' : '复制失败', ok ? 'ok' : 'bad'));
+    } },
+    { icon: 'gitBranch', label: '在 Git 面板查看', run: () => openDock('git') },
+    { icon: 'refresh', label: '重新加载状态', run: () => resync() },
+    { sep: true },
+    { icon: 'x', label: '关闭工作区', danger: true, run: () => closeWorkspace(ws) },
+  ], ev.clientX, ev.clientY);
 }
-function hideCtx() { const m = $('#ctxmenu'); m.style.display = 'none'; }
+function hideCtx() {
+  if (typeof ctxMenuClose === 'function') ctxMenuClose();
+  else { const m = $('#ctxmenu'); if (m) m.style.display = 'none'; }
+}
 
 async function closeWorkspace(ws) {
   const t = S.tabs.get(ws);
@@ -17172,6 +17215,429 @@ async function openSearchResult(r) {
   if (typeof selectSession === 'function') await selectSession({ ws: r.ws, id: r.id, title: r.title });
 }
 
+/* ==== js/07c-ctxmenu.js ============================================== */
+
+/* =====================================================================
+   自绘右键菜单（#ctxmenu）+ 原生剪贴板事件
+   ---------------------------------------------------------------------
+   WebView2 自带的右键菜单（「返回 / 刷新 / 另存为 / 打印 …」）已在桌面
+   壳里关掉（cell-app.cpp 的 native_menu_off）；这里用页面自己的浮层画
+   一张样式统一的菜单：玻璃材质、图标 + 文字 + 快捷键，按右键位置给出
+   常用的复制 / 剪切 / 粘贴 / 全选 / 复制代码块 / 链接 / 刷新。
+
+   选中文本的 Ctrl+C / Ctrl+V 不走 Chromium 自己的剪贴板：WebView2 写出的
+   内容不一定落进系统剪贴板（Win+V 里也没有），这里统一改走桌面壳的
+   host_clipboard_write / host_clipboard_read（Win32 CF_UNICODETEXT）；
+   纯浏览器里没有这两个绑定，保持浏览器原生行为。                       */
+
+/* ---- 可编辑元素与选区 ---------------------------------------------- */
+const TEXT_INPUT_TYPES = { text: 1, search: 1, url: 1, tel: 1, password: 1, email: 1, number: 1 };
+function isTextInput(el) {
+  return !!el && el.tagName === 'INPUT' && !!TEXT_INPUT_TYPES[(el.type || 'text').toLowerCase()];
+}
+function isTextControl(el) { return !!el && (el.tagName === 'TEXTAREA' || isTextInput(el)); }
+function closestEditable(node) {
+  let n = node && node.nodeType === 3 ? node.parentElement : node;
+  while (n && n.nodeType === 1) {
+    if (isTextControl(n)) return n;
+    if (n.isContentEditable) return n;
+    n = n.parentElement;
+  }
+  return null;
+}
+/* 可编辑控件自己的选区（右键菜单、剪切/复制/粘贴都用它） */
+function editableSelection(ed) {
+  if (!ed) return { text: '', range: null };
+  if (isTextControl(ed)) {
+    try {
+      const a = ed.selectionStart, b = ed.selectionEnd;
+      if (a != null && b != null && b > a)
+        return { text: ed.value.slice(a, b), range: { start: a, end: b } };
+      const at = a == null ? ed.value.length : a;
+      return { text: '', range: { start: at, end: b == null ? at : b } };
+    } catch (e) { return { text: '', range: null }; }
+  }
+  const sel = window.getSelection ? window.getSelection() : null;
+  const text = sel ? sel.toString() : '';
+  let range = null;
+  if (sel && sel.rangeCount) { try { range = sel.getRangeAt(0).cloneRange(); } catch (e) {} }
+  return { text: text, range: range };
+}
+function pageSelection() {
+  const sel = window.getSelection ? window.getSelection() : null;
+  return { text: sel ? sel.toString() : '', range: null };
+}
+function dispatchInputEvent(el) {
+  try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+}
+/* 把文本插到可编辑控件的选区处：优先 execCommand('insertText')，保留撤销栈
+   与框架/页面的 input 监听；失败再退回 setRangeText。 */
+function insertIntoEditable(ed, text, range) {
+  if (!ed || !text) return false;
+  text = String(text);
+  if (isTextControl(ed)) {
+    if (ed.disabled || ed.readOnly) return false;
+    ed.focus();
+    let a = ed.selectionStart, b = ed.selectionEnd;
+    if (range && typeof range.start === 'number' && typeof range.end === 'number') {
+      a = Math.max(0, Math.min(range.start, ed.value.length));
+      b = Math.max(0, Math.min(range.end, ed.value.length));
+      try { ed.setSelectionRange(a, b); } catch (e) {}
+    }
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+    if (!ok) {
+      const s = a == null ? ed.value.length : a, e = b == null ? s : b;
+      try {
+        if (typeof ed.setRangeText === 'function') { ed.setRangeText(text, s, e, 'end'); dispatchInputEvent(ed); ok = true; }
+        else { ed.value = ed.value.slice(0, s) + text + ed.value.slice(e); dispatchInputEvent(ed); ok = true; }
+      } catch (err) {}
+    }
+    return ok;
+  }
+  if (ed.isContentEditable) {
+    ed.focus();
+    if (range && typeof range.cloneRange === 'function') {
+      const sel = window.getSelection();
+      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+    }
+    try { document.execCommand('insertText', false, text); return true; } catch (e) { return false; }
+  }
+  return false;
+}
+function deleteEditableSelection(ed) {
+  if (!ed) return;
+  if (isTextControl(ed)) {
+    if (ed.disabled || ed.readOnly) return;
+    ed.focus();
+    let ok = false;
+    try { ok = document.execCommand('delete'); } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const a = ed.selectionStart, b = ed.selectionEnd;
+        if (a != null && b > a) { ed.setRangeText('', a, b, 'end'); dispatchInputEvent(ed); }
+      } catch (e) {}
+    }
+    return;
+  }
+  if (ed.isContentEditable) {
+    ed.focus();
+    try { document.execCommand('delete'); } catch (e) {}
+  }
+}
+
+/* ---- 剪贴板事件：选中文本的 Ctrl+C / Ctrl+X / Ctrl+V ---------------- */
+/* copy 事件的 target 可能是选区起点元素，也可能是仍然持有焦点的控件：
+   控件里有选区就用控件选区，否则用页面选区。 */
+function clipboardPick(target) {
+  const ed = closestEditable(target);
+  if (ed) {
+    const s = editableSelection(ed);
+    if (s.text) return { text: s.text, editable: ed };
+    const ps = pageSelection();
+    if (ps.text) return { text: ps.text, editable: null };
+    return { text: '', editable: ed };
+  }
+  const ps = pageSelection();
+  return { text: ps.text, editable: null };
+}
+document.addEventListener('copy', ev => {
+  if (typeof window.host_clipboard_write !== 'function') return;
+  const pick = clipboardPick(ev.target);
+  if (!pick.text) return;
+  try { if (ev.clipboardData) ev.clipboardData.setData('text/plain', pick.text); } catch (e) {}
+  ev.preventDefault();
+  writeClipboard(pick.text);
+}, true);
+document.addEventListener('cut', ev => {
+  if (typeof window.host_clipboard_write !== 'function') return;
+  const ed = closestEditable(ev.target);
+  if (!ed) return;
+  const s = editableSelection(ed);
+  if (!s.text) return;
+  try { if (ev.clipboardData) ev.clipboardData.setData('text/plain', s.text); } catch (e) {}
+  ev.preventDefault();
+  writeClipboard(s.text).then(ok => { if (ok) deleteEditableSelection(ed); });
+}, true);
+/* 粘贴：可控的文本框统一走原生读；剪贴板里有文件（截图 / 附件）时放行，
+   交给输入卡自己的附件粘贴流程。终端 .ct-ime 自己处理粘贴，不在这里拦。 */
+document.addEventListener('paste', ev => {
+  if (typeof window.host_clipboard_read !== 'function') return;
+  const ed = closestEditable(ev.target);
+  if (!ed || ed.disabled || ed.readOnly) return;
+  if (ev.target.closest && ev.target.closest('.ct-ime')) return;
+  const dt = ev.clipboardData;
+  if (!dt) return;
+  if ((dt.files && dt.files.length) ||
+      (dt.items && Array.from(dt.items).some(it => it.kind === 'file'))) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const fallback = dt.getData('text/plain') || dt.getData('text') || '';
+  const saved = isTextControl(ed)
+    ? { start: ed.selectionStart, end: ed.selectionEnd }
+    : (function () {
+        try { const sel = window.getSelection(); return sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null; }
+        catch (e) { return null; }
+      })();
+  readClipboard().then(text => {
+    const t = text || fallback;
+    if (t) insertIntoEditable(ed, t, saved);
+  });
+}, true);
+
+/* 键盘兜底：Ctrl+C / Ctrl+X 直接在 keydown 里落原生剪贴板，不依赖 WebView2
+   是否派发 copy / cut 事件（桌面壳里 cut 事件不一定触发，原生默认剪切又会
+   走 Chromium 自己的剪贴板、写不进系统剪贴板历史）。终端区域（.ct-root /
+   .ct-ime）的 Ctrl+C 是 SIGINT、Ctrl+Shift+C/V 是终端复制粘贴，不在这里拦。 */
+document.addEventListener('keydown', ev => {
+  if (ev.defaultPrevented || ev.isComposing || ev.altKey) return;
+  if (!(ev.ctrlKey || ev.metaKey) || ev.shiftKey) return;
+  if (typeof window.host_clipboard_write !== 'function') return;
+  const k = (ev.key || '').toLowerCase();
+  if (k !== 'c' && k !== 'x') return;
+  const target = ev.target && ev.target.nodeType === 1 ? ev.target : (ev.target && ev.target.parentElement);
+  if (target && target.closest && target.closest('.ct-root, .ct-ime')) return;
+  const pick = clipboardPick(target);
+  if (!pick.text) return;
+  if (k === 'c') {
+    ev.preventDefault();
+    writeClipboard(pick.text);
+    return;
+  }
+  if (!pick.editable || pick.editable.disabled || pick.editable.readOnly) return;
+  ev.preventDefault();
+  writeClipboard(pick.text).then(ok => { if (ok) deleteEditableSelection(pick.editable); });
+});
+
+/* ---- 右键菜单本体 --------------------------------------------------- */
+let ctxMenuState = null;
+
+function ctxMenuClose(refocus) {
+  const st = ctxMenuState;
+  if (!st) return;
+  ctxMenuState = null;
+  const m = st.el;
+  if (m) { m.style.display = 'none'; m.replaceChildren(); }
+  document.removeEventListener('pointerdown', st.out, true);
+  document.removeEventListener('keydown', st.key, true);
+  window.removeEventListener('resize', st.resize);
+  window.removeEventListener('blur', st.blur);
+  if (refocus && st.prev && st.prev.isConnected && typeof st.prev.focus === 'function') {
+    try { st.prev.focus({ preventScroll: true }); } catch (e) {}
+  }
+}
+
+function ctxMenuOpen(items, x, y) {
+  const m = $('#ctxmenu');
+  if (!m) return;
+  ctxMenuClose();
+  const list = [];
+  for (const it of items || []) {
+    if (!it) continue;
+    if (it.sep) { if (list.length && !list[list.length - 1].sep) list.push({ sep: true }); continue; }
+    list.push(it);
+  }
+  while (list.length && list[list.length - 1].sep) list.pop();
+  if (!list.length) return;
+
+  m.replaceChildren();
+  m.setAttribute('role', 'menu');
+  m.setAttribute('aria-label', '右键菜单');
+  for (const it of list) {
+    if (it.sep) {
+      const s = el('div', 'sep');
+      s.setAttribute('role', 'separator');
+      m.appendChild(s);
+      continue;
+    }
+    const b = el('button', (it.danger ? 'danger' : '') + (it.disabled ? ' is-disabled' : ''));
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.tabIndex = -1;
+    if (it.disabled) b.disabled = true;
+    if (it.icon) b.appendChild(iconEl(it.icon, 'sm'));
+    b.appendChild(el('span', 'mlabel', it.label || ''));
+    if (it.kbd) b.appendChild(el('span', 'mkbd', it.kbd));
+    b.onclick = ev => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (b.disabled) return;
+      ctxMenuClose();
+      try { if (it.run) it.run(); } catch (e) {}
+    };
+    m.appendChild(b);
+  }
+
+  const prev = document.activeElement;
+  m.style.visibility = 'hidden';
+  m.style.left = '0px';
+  m.style.top = '0px';
+  m.style.display = 'block';
+  const w = m.offsetWidth, h = m.offsetHeight;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  let left = x, top = y;
+  if (left + w > vw - 8) left = x - w;
+  if (top + h > vh - 8) top = y - h - 4;
+  left = Math.max(8, Math.min(left, Math.max(8, vw - w - 8)));
+  top = Math.max(8, Math.min(top, Math.max(8, vh - h - 8)));
+  m.style.left = Math.round(left) + 'px';
+  m.style.top = Math.round(top) + 'px';
+  m.style.visibility = '';
+
+  const out = ev => { if (!m.contains(ev.target)) ctxMenuClose(); };
+  const key = ev => {
+    const bs = Array.from(m.querySelectorAll('button:not(:disabled)'));
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ctxMenuClose(true); return; }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || ev.key === 'Home' || ev.key === 'End') {
+      if (!bs.length) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const i = bs.indexOf(document.activeElement);
+      let next = 0;
+      if (ev.key === 'ArrowDown') next = i < 0 ? 0 : (i + 1) % bs.length;
+      else if (ev.key === 'ArrowUp') next = i <= 0 ? bs.length - 1 : i - 1;
+      else if (ev.key === 'End') next = bs.length - 1;
+      bs[next].focus();
+      return;
+    }
+    if (ev.key === 'Tab') { ev.preventDefault(); ctxMenuClose(true); }
+  };
+  const resize = () => ctxMenuClose();
+  const blur = () => ctxMenuClose();
+  document.addEventListener('pointerdown', out, true);
+  document.addEventListener('keydown', key, true);
+  window.addEventListener('resize', resize);
+  window.addEventListener('blur', blur);
+  ctxMenuState = { el: m, out: out, key: key, resize: resize, blur: blur, prev: prev };
+  const first = m.querySelector('button:not(:disabled)');
+  if (first) { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }
+}
+
+/* ---- 菜单项：按右键落点生成 ----------------------------------------- */
+function ctxMenuTarget(ev) {
+  let t = ev.target;
+  if (t && t.nodeType === 3) t = t.parentElement;
+  return t && t.nodeType === 1 ? t : null;
+}
+function ctxCopyWithToast(text, okMsg) {
+  text = String(text == null ? '' : text);
+  if (!text) return;
+  writeClipboard(text).then(ok => toast(ok ? (okMsg || '已复制') : '复制失败', ok ? 'ok' : 'bad', 1200));
+}
+function ctxOpenLink(href) {
+  if (!href) return;
+  if (typeof openReleasePage === 'function') { openReleasePage(href); return; }
+  window.open(href, '_blank', 'noopener');
+}
+function ctxSelectAll(target) {
+  const ed = closestEditable(target);
+  if (ed) {
+    ed.focus();
+    if (isTextControl(ed)) { try { ed.select(); } catch (e) {} return; }
+    try {
+      const r = document.createRange();
+      r.selectNodeContents(ed);
+      const s = window.getSelection();
+      if (s) { s.removeAllRanges(); s.addRange(r); }
+    } catch (e) {}
+    return;
+  }
+  const block = target && target.closest ? target.closest('.msg, .prose, .modalbox, .dockbody') : null;
+  try {
+    const r = document.createRange();
+    r.selectNodeContents(block || document.body);
+    const s = window.getSelection();
+    if (s) { s.removeAllRanges(); s.addRange(r); }
+  } catch (e) {}
+}
+function ctxSearchText(text) {
+  const q = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!q || typeof openSearch !== 'function') return;
+  openSearch();
+  const inp = $('#searchInput');
+  if (inp) {
+    inp.value = q;
+    if (typeof runSearch === 'function') runSearch(q);
+    inp.focus();
+  }
+}
+function buildContextMenu(ev) {
+  const target = ctxMenuTarget(ev);
+  if (!target) return null;
+  const items = [];
+  const add = it => items.push(it);
+  const ed = closestEditable(target);
+
+  if (ed) {
+    const ro = !!ed.readOnly || !!ed.disabled;
+    const s = editableSelection(ed);
+    if (!ro && s.text) add({ icon: 'cut', label: '剪切', kbd: 'Ctrl+X', run: () => {
+      writeClipboard(s.text).then(ok => { if (ok) deleteEditableSelection(ed); else toast('剪切失败', 'bad', 1400); });
+    } });
+    add({ icon: 'copy', label: '复制', kbd: 'Ctrl+C', disabled: !s.text,
+      run: () => ctxCopyWithToast(s.text) });
+    add({ icon: 'paste', label: '粘贴', kbd: 'Ctrl+V', disabled: ro, run: () => {
+      readClipboard().then(t => {
+        if (!t) { toast('剪贴板里没有文本', 'info', 1400); return; }
+        insertIntoEditable(ed, t, s.range);
+      });
+    } });
+    add({ sep: true });
+    add({ icon: 'selectAll', label: '全选', kbd: 'Ctrl+A', run: () => ctxSelectAll(ed) });
+    return items;
+  }
+
+  // 终端：复制选区 / 粘贴（都走桌面壳原生剪贴板，Ctrl+Shift+C/V 之外的右键入口）
+  const termEl = target.closest ? target.closest('.ct-root') : null;
+  const termView = termEl && window.CellTerm && CellTerm.viewOf ? CellTerm.viewOf(termEl) : null;
+  if (termView && typeof CellTerm.pasteText === 'function') {
+    const sel = pageSelection();
+    if (sel.text) add({ icon: 'copy', label: '复制', kbd: 'Ctrl+Shift+C', run: () => ctxCopyWithToast(sel.text, '已复制选中内容') });
+    add({ icon: 'paste', label: '粘贴', kbd: 'Ctrl+Shift+V', run: () => {
+      readClipboard().then(t => {
+        if (!t) { toast('剪贴板里没有文本', 'info', 1400); return; }
+        CellTerm.pasteText(termView, t);
+        CellTerm.focus(termView);
+      });
+    } });
+    return items;
+  }
+
+  const sel = pageSelection();
+  const text = sel.text;
+  const link = target.closest ? target.closest('a[href]') : null;
+  const href = link ? (link.href || link.getAttribute('href') || '') : '';
+  const code = target.closest ? target.closest('pre.code, .codeblock pre, .modal-pre') : null;
+
+  if (text) add({ icon: 'copy', label: '复制', kbd: 'Ctrl+C', run: () => ctxCopyWithToast(text) });
+  if (href && !/^javascript:/i.test(href)) {
+    add({ icon: 'external', label: '打开链接', run: () => ctxOpenLink(href) });
+    add({ icon: 'link', label: '复制链接地址', run: () => ctxCopyWithToast(href, '已复制链接') });
+  }
+  if (code) add({ icon: 'code', label: '复制代码块', run: () => ctxCopyWithToast(code.textContent || '', '已复制代码') });
+  if (text && text.length <= 300) add({ icon: 'search', label: '在会话中搜索选中文本', run: () => ctxSearchText(text) });
+  if (items.length) add({ sep: true });
+  add({ icon: 'selectAll', label: '全选', kbd: 'Ctrl+A', run: () => ctxSelectAll(target) });
+  add({ icon: 'refresh', label: '刷新页面', kbd: 'Ctrl+R', run: () => location.reload() });
+  return items;
+}
+
+document.addEventListener('contextmenu', ev => {
+  if (ev.defaultPrevented) return; // 页签等自己有右键菜单的组件优先
+  const target = ctxMenuTarget(ev);
+  if (!target) return;
+  if (ctxMenuState && ctxMenuState.el && ctxMenuState.el.contains(target)) { ev.preventDefault(); return; }
+  const items = buildContextMenu(ev);
+  if (!items || !items.length) return;
+  ev.preventDefault();
+  let x = ev.clientX, y = ev.clientY;
+  if (!x && !y) { // 键盘菜单键 / Shift+F10：贴在元素下沿弹出
+    const r = target.getBoundingClientRect();
+    x = r.left + 8;
+    y = Math.min(r.bottom + 4, window.innerHeight - 16);
+  }
+  ctxMenuOpen(items, x, y);
+});
+
 /* ==== js/08-mock.js ================================================== */
 
 /* ---------- L. 演示模式（mock 后端） -------------------------------
@@ -17221,6 +17687,13 @@ const Mock = {
     { id: 't2', tid: '77c02e', cmd: 'python -m http.server 8000', wd: 'D:\\Developments\\CXX\\cell-app', session: 'sms0001-1-mock',
       running: false, exit: 0, elapsed: 46,
       tail: 'Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...\n127.0.0.1 - - [02/Nov/2026 17:52:31] "GET / HTTP/1.1" 200 -\n' },
+    // 同 cwd 其他会话的任务：浮层里归入「同 cwd 其他会话」分区（不再混进本会话）
+    { id: 't3', tid: '9a2b4d', cmd: 'npm run test -- --watch', wd: 'D:\\Developments\\CXX\\cell-app', session: 'sms0001-2-mock',
+      running: false, exit: 1, elapsed: 22,
+      tail: ' FAIL  src/app.test.ts\n  × renders task popup\nTests: 1 failed, 12 passed\n' },
+    { id: 't4', tid: '4c18e2', cmd: 'node scripts/dev-watch.js', wd: 'D:\\Developments\\CXX\\cell-app', session: 'sms0001-3-mock',
+      running: true, exit: -1, elapsed: 310,
+      tail: 'watching D:\\Developments\\CXX\\cell-app\\src ...\nchange: src/ui/src/js/08d-tasks.js\n' },
   ],
   // 真实核心的 model_label() 是「供应商:模型」：演示模式照抄这个形状，
   // 输入栏圆钮只显示冒号后面的模型名（供应商在底部状态行里）
@@ -22219,13 +22692,21 @@ window.openDiffPreview = pnlOpenDiffPreview;
     });
     ime.addEventListener('paste', function (ev) {
       var t = ev.clipboardData ? ev.clipboardData.getData('text') : '';
-      if (!t) return;
-      ev.preventDefault();
-      CellTerm.pasteText(view, t);
+      if (t) {
+        ev.preventDefault();
+        CellTerm.pasteText(view, t);
+        return;
+      }
+      // WebView2 的 clipboardData 可能为空：退回桌面壳的原生剪贴板读
+      if (typeof readClipboard === 'function') {
+        ev.preventDefault();
+        readClipboard().then(function (txt) { if (txt) CellTerm.pasteText(view, txt); });
+      }
     });
   }
 
   function clipRead() {
+    if (typeof readClipboard === 'function') return readClipboard();
     try {
       if (navigator.clipboard && navigator.clipboard.readText) return navigator.clipboard.readText();
     } catch (e) {}
@@ -22515,6 +22996,13 @@ window.openDiffPreview = pnlOpenDiffPreview;
       schedule(view, true);
     },
     focus: function (view) { if (view && view.imeEl) { try { view.imeEl.focus({ preventScroll: true }); } catch (e) {} } },
+    // 从终端 DOM/子节点找回对应视图（右键菜单粘贴用）
+    viewOf: function (el) {
+      var root = el && el.closest ? el.closest('.ct-root') : null;
+      if (!root) return null;
+      for (var i = 0; i < mounted.length; i++) if (mounted[i] && mounted[i].root === root) return mounted[i];
+      return null;
+    },
     scrollBy: function (view, delta) {
       if (!view) return;
       var maxOff = maxScrollOffset(view);
@@ -22607,27 +23095,23 @@ window.openDiffPreview = pnlOpenDiffPreview;
      · 终止：tasks.kill；看输出：tasks.output（事件里也带一小段 tail）
 
    入口是**每个会话顶栏自己的 chip**（.ch-tasks，摆在「本会话用量」左边）：
-   后台任务本来就属于某个会话，数字只算这个会话在跑的数量。浮层按会话分组
-   收纳 —— 当前会话那组默认展开，其余收起；外壳仍与「用量」浮层共用
-   （.usage-pop / .up-head / .up-body）。
+   后台任务本来就属于某个会话，数字只算这个页签可见的数量。浮层按状态/
+   归属**分区收纳** —— 进行中（本会话运行中，默认展开）、已完成（本会话
+   已结束，收起）、同 cwd 其他会话（同一工作区目录下别的会话的任务，收起，
+   内部再按会话分小组）；其余 cwd 的任务不在这张卡片里。
+   外壳仍与「用量」浮层共用（.usage-pop / .up-head / .up-body）。
    运行中任务的耗时在本地按「收到列表的时刻 + 已跑时长」推算，不必每秒
    去问后端。                                                            */
 
 const TASK_TAIL_BYTES = 4096;   // 行内预览取多少字节的输出尾巴
 
 function tasksAll() { return Array.isArray(S.tasks) ? S.tasks : []; }
-function tasksRunning() { return tasksAll().filter(t => t && t.running).length; }
 
 /* FlowLink 工作区：后台进程跑在对端，列表也来自对端（t.remote.tasks）。
    页签自己带一份快照，切页签就是切机器，不会把两台机器的进程混在一起。 */
 function tasksOfTab(t) {
   if (!t) return [];
   if (t.remote) return Array.isArray(t.remote.tasks) ? t.remote.tasks : [];
-  return tasksOfSession(t.session);
-}
-function tasksCurrent() {
-  const t = S.tabs.get(S.active);
-  if (t && t.remote) return tasksOfTab(t);
   return tasksAll();
 }
 /* 收到列表的时刻：运行中任务的耗时从这一刻往后推算 */
@@ -22656,10 +23140,71 @@ function taskDur(sec) {
   return Math.floor(sec / 3600) + 'h' + String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + 'm';
 }
 
-/* ---- chip：会话顶栏的「后台任务」（用量 chip 左边） ------------------ */
-function tasksOfSession(sid) {
-  const k = sid || '';
-  return tasksAll().filter(t => ((t && t.session) || '') === k);
+/* ---- 分区作用域：本会话 / 同 cwd 其他会话 ---------------------------
+   任务注册表是进程级的（所有工作区、所有会话共用同一份 tasks.list），
+   所以列表里混着别的目录、别的会话的进程。这里按当前页签归拢成三区：
+   ownRun（本会话运行中）、ownDone（本会话已结束）、other*（工作区目录
+   相同但会话不同的任务，按会话再分小组）。                             */
+function taskNormDir(p) {
+  return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+function taskSessionMap(t) {
+  const out = new Map();
+  let list = [];
+  if (t && t.remote) {
+    if (typeof flSessions === 'function') list = flSessions(t.remote.cell, t.remote.cwd) || [];
+  } else {
+    list = S.sessions || [];
+  }
+  for (const s of list) if (s && s.id) out.set(s.id, s);
+  return out;
+}
+function taskScopeFor(ws) {
+  const t = S.tabs.get(ws || S.active);
+  const remote = !!(t && t.remote);
+  const cwd = remote ? ((t.remote && t.remote.cwd) || '') : cwdOf(ws || S.active);
+  const cur = remote ? ((t.remote && t.remote.session) || '') : ((t && t.session) || '');
+  const raw = tasksOfTab(t);
+  const byId = taskSessionMap(t);
+  const cwdN = taskNormDir(cwd);
+  const ownRun = [], ownDone = [], otherRun = [], otherDone = [];
+  const otherGroups = new Map();
+  for (const task of raw) {
+    if (!task) continue;
+    const sid = task.session || '';
+    if (sid === cur) {
+      (task.running ? ownRun : ownDone).push(task);
+      continue;
+    }
+    // 同 cwd 其他会话：会话表里有它且目录一致；会话不在表里时退回比较任务 wd
+    let same = false;
+    const s = byId.get(sid);
+    if (s) same = taskNormDir(s.cwd || (remote ? cwd : cwdOf(s.ws)) || '') === cwdN;
+    else if (task.wd) same = taskNormDir(task.wd) === cwdN;
+    if (!same || !cwdN) continue;
+    if (!otherGroups.has(sid)) otherGroups.set(sid, []);
+    otherGroups.get(sid).push(task);
+    (task.running ? otherRun : otherDone).push(task);
+  }
+  return {
+    cur: cur, cwd: cwd,
+    ownRun: ownRun, ownDone: ownDone, otherRun: otherRun, otherDone: otherDone,
+    otherGroups: otherGroups,
+    runCount: ownRun.length + otherRun.length,
+    total: ownRun.length + ownDone.length + otherRun.length + otherDone.length,
+  };
+}
+/* 当前页签这张卡片里能看到的全部任务（耗时刷新 / 输出刷新都按它找行） */
+function tasksVisibleFor(ws) {
+  const sc = taskScopeFor(ws);
+  const out = sc.ownRun.concat(sc.ownDone);
+  for (const arr of sc.otherGroups.values()) out.push.apply(out, arr);
+  return out;
+}
+function tasksVisible() { return tasksVisibleFor(S.active); }
+function taskCountText(items) {
+  const run = items.filter(t => t && t.running).length;
+  return run && run < items.length ? run + ' 运行 / ' + items.length : String(items.length);
 }
 function ensureChatTasksBtn(head) {
   let b = head.querySelector('.ch-tasks');
@@ -22681,18 +23226,16 @@ function paintChatTasks(ws) {
   if (!head) return;
   const b = head.querySelector('.ch-tasks');
   if (!b) return;
-  const t = S.tabs.get(ws);
-  const mine = tasksOfTab(t);
-  const run = mine.filter(x => x.running).length;
+  const sc = taskScopeFor(ws);
   const val = $('.chu-val', b);
-  b.classList.toggle('has-val', mine.length > 0);
-  b.classList.toggle('run', run > 0);
+  b.classList.toggle('has-val', sc.total > 0);
+  b.classList.toggle('run', sc.runCount > 0);
   b.classList.toggle('on', !!S.tasksOpen);
   b.setAttribute('aria-expanded', S.tasksOpen ? 'true' : 'false');
-  if (val) val.textContent = run ? String(run) : '—';
-  b.title = run
-    ? '后台任务 · 本会话 ' + run + ' 个在运行（点击展开）'
-    : (mine.length ? '后台任务 · 本会话 ' + mine.length + ' 个已结束（点击展开）' : '后台任务（点击展开）');
+  if (val) val.textContent = sc.runCount ? String(sc.runCount) : '—';
+  b.title = sc.runCount
+    ? '后台任务 · ' + sc.runCount + ' 个在运行（点击展开）'
+    : (sc.total ? '后台任务 · ' + sc.total + ' 个已结束（点击展开）' : '后台任务（点击展开）');
 }
 /* chip 的显示口径变了（任务增删、切会话）就整体刷一遍 */
 function paintTasksChip() {
@@ -22800,8 +23343,13 @@ function openTasksPop(force) {
   window.addEventListener('resize', resize);
   tasksPop = { el: pop, anchor: anchor, out: out, key: key, resize: resize };
   S.tasksOpen = true;
-  // 每次打开都从「当前会话」这一组看起，其余会话收起（按会话收纳）
-  S.tasksOpenGroups = new Set([tasksCurrentSession()]);
+  // 每次打开默认只展开「进行中」；没有在跑的进程时展开「已完成」，其余收起
+  const sc0 = taskScopeFor(S.active);
+  const secs = [];
+  if (sc0.ownRun.length) secs.push('sec:run');
+  if (sc0.ownDone.length && !sc0.ownRun.length) secs.push('sec:done');
+  if (!sc0.ownRun.length && !sc0.ownDone.length && (sc0.otherRun.length + sc0.otherDone.length)) secs.push('sec:other');
+  S.tasksOpenGroups = new Set(secs);
   paintTasksChip();
   paintTasksPop();
   refreshTasks(true);
@@ -22814,7 +23362,7 @@ function toggleTasksPop() { S.tasksOpen ? closeTasksPop() : openTasksPop(true); 
 /* 每秒的轻量刷新：只改文本，不重建列表（按 id 对行，分组后 DOM 顺序≠列表顺序） */
 function tickTasks() {
   if (!tasksPop) return;
-  const list = tasksCurrent();
+  const list = tasksVisible();
   const items = tasksPop.el.querySelectorAll('.task-item');
   for (const node of items) {
     const t = list.find(x => x.id === node.dataset.id);
@@ -22856,62 +23404,82 @@ function taskSessionLabel(sid) {
   const s = (S.sessions || []).find(x => x.id === sid);
   return (s && s.title) || shortId(sid);
 }
-/* 当前页签所属的会话 id（远程页签记在 t.remote.session 上） */
-function tasksCurrentSession() {
-  const t = S.tabs.get(S.active) || {};
-  return (t.remote ? (t.remote.session || '') : (t.session || '')) || '';
-}
 function paintTasksPop() {
   if (!tasksPop) return;
-  const list = tasksCurrent();
-  const run = list.filter(t => t && t.running).length;
+  const sc = taskScopeFor(S.active);
   const sub = tasksPop.el.querySelector('.up-sub');
-  if (sub) sub.textContent = list.length ? (run + ' 运行 / ' + list.length + ' 共') : '';
+  if (sub) sub.textContent = sc.total ? (sc.runCount + ' 运行 / ' + sc.total + ' 共') : '';
   const body = tasksPop.el.querySelector('.up-body');
   if (!body) return;
   body.textContent = '';
-  if (!list.length) {
+  if (!sc.total) {
     const empty = el('div', 'up-empty');
     empty.appendChild(el('div', null, '还没有后台任务'));
     empty.appendChild(el('div', 'tk-hint',
       '让 agent 用 exec(background=true) 起一个进程（开发服务器、watcher、长构建…），它会在自己的线程上跑，不占工具线程池，也不挡当前回合。'));
     body.appendChild(empty);
   } else {
-    const cur = tasksCurrentSession();
-    const groups = new Map();               // session id -> tasks（保持注册表顺序）
-    for (const t of list) {
-      const k = (t && t.session) || '';
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(t);
-    }
-    // 当前会话排第一，其余保持原顺序（sort 稳定）
-    const keys = Array.from(groups.keys()).sort((a, b) => (b === cur) - (a === cur));
-    for (const k of keys) body.appendChild(taskGroup(k, groups.get(k), cur));
+    // 三个分区：进行中（本会话）/ 已完成（本会话）/ 同 cwd 其他会话
+    if (sc.ownRun.length) body.appendChild(taskSection('sec:run', '进行中', sc.ownRun, 'run'));
+    if (sc.ownDone.length) body.appendChild(taskSection('sec:done', '已完成', sc.ownDone, 'done'));
+    if (sc.otherRun.length + sc.otherDone.length) body.appendChild(taskOtherSection(sc));
   }
   tasksPopPlace(tasksPop.el, tasksPop.anchor); // 内容高度变了，重新贴边
 }
 
-/* 一个会话一组：标题行（折叠开关 + 会话名 + 计数），展开后才是任务行 */
-function taskGroup(sid, items, curSession) {
-  const open = S.tasksOpenGroups.has(sid);
-  const g = el('div', 'tk-group' + (open ? ' open' : '') + (sid === curSession ? ' cur' : ''));
-  const head = el('button', 'tk-ghead');
+/* 分区标题行（折叠开关 + 分区名 + 计数），展开后才是任务行 */
+function taskSectionHead(key, label, countText, title) {
+  const open = S.tasksOpenGroups.has(key);
+  const head = el('button', 'tk-ghead tk-sechead');
   head.type = 'button';
   head.setAttribute('aria-expanded', open ? 'true' : 'false');
   head.appendChild(iconEl('chevronRight', 'sm'));
-  head.appendChild(el('span', 'tk-gname trunc', taskSessionLabel(sid)));
-  const run = items.filter(t => t.running).length;
-  head.appendChild(el('span', 'tk-gcnt', run ? run + ' 运行 / ' + items.length : String(items.length)));
-  head.title = (sid || '未记录会话') + ' —— 点击' + (open ? '收起' : '展开');
+  head.appendChild(el('span', 'tk-gname', label));
+  head.appendChild(el('span', 'tk-gcnt', countText));
+  head.title = title || (label + ' —— 点击' + (open ? '收起' : '展开'));
   head.onclick = () => {
-    if (S.tasksOpenGroups.has(sid)) S.tasksOpenGroups.delete(sid);
-    else S.tasksOpenGroups.add(sid);
+    if (S.tasksOpenGroups.has(key)) S.tasksOpenGroups.delete(key);
+    else S.tasksOpenGroups.add(key);
     paintTasksPop();
   };
-  g.appendChild(head);
-  if (open) {
+  return { head: head, open: open };
+}
+function taskSection(key, label, items, kind) {
+  const sh = taskSectionHead(key, label, taskCountText(items));
+  const g = el('div', 'tk-group tk-sec ' + (kind || '') + (sh.open ? ' open' : ''));
+  g.appendChild(sh.head);
+  if (sh.open) {
     const box = el('div', 'tk-gitems');
     for (const t of items) box.appendChild(taskRow(t));
+    g.appendChild(box);
+  }
+  return g;
+}
+/* 同 cwd 其他会话：先按会话分小组（会话标题 + 计数），再列该会话的任务 */
+function taskOtherSection(sc) {
+  const key = 'sec:other';
+  const all = sc.otherRun.concat(sc.otherDone);
+  const sh = taskSectionHead(key, '同 cwd 其他会话', taskCountText(all),
+    (sc.cwd || '') + ' —— 点击' + (S.tasksOpenGroups.has(key) ? '收起' : '展开'));
+  const g = el('div', 'tk-group tk-sec other' + (sh.open ? ' open' : ''));
+  g.appendChild(sh.head);
+  if (sh.open) {
+    const box = el('div', 'tk-gitems');
+    const groups = Array.from(sc.otherGroups.entries()).sort((a, b) => {
+      const ar = a[1].some(t => t && t.running) ? 0 : 1;
+      const br = b[1].some(t => t && t.running) ? 0 : 1;
+      return ar - br;
+    });
+    for (const [sid, arr] of groups) {
+      const sub = el('div', 'tk-subgroup');
+      const sh2 = el('div', 'tk-subhead');
+      sh2.appendChild(el('span', 'tk-subname trunc', taskSessionLabel(sid)));
+      sh2.appendChild(el('span', 'tk-gcnt', taskCountText(arr)));
+      if (sid) sh2.title = sid;
+      sub.appendChild(sh2);
+      for (const t of arr) sub.appendChild(taskRow(t));
+      box.appendChild(sub);
+    }
     g.appendChild(box);
   }
   return g;

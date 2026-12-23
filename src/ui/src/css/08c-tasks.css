@@ -21,6 +21,15 @@
 .tk-gcnt{flex:none;font-family:var(--mono);font-size:10px;color:var(--fg4)}
 .tk-gitems{padding:1px 0 3px 6px}
 
+/* 分区（进行中 / 已完成 / 同 cwd 其他会话） */
+.tk-sec + .tk-sec{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.tk-sec.done > .tk-ghead .tk-gname,.tk-sec.other > .tk-ghead .tk-gname{color:var(--fg2)}
+.tk-sec.done .tk-cmd{color:var(--fg2)}
+.tk-subgroup + .tk-subgroup{margin-top:3px}
+.tk-subhead{display:flex;align-items:center;gap:6px;padding:4px 7px 1px;
+  color:var(--fg3);font-size:10.5px;font-weight:600}
+.tk-subname{flex:1;min-width:0}
+
 .task-item{border-radius:var(--radius-s)}
 .task-item + .task-item{margin-top:2px}
 

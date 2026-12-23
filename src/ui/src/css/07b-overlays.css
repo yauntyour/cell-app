@@ -240,27 +240,37 @@ mark{background:var(--accent-soft);color:var(--accent);border-radius:3px;padding
   .searchbox-lg{height:min(640px,86vh)}
 }
 
-/* ---- 右键菜单 #ctxmenu --------------------------------------------- */
-#ctxmenu{position:fixed;z-index:130;display:none;min-width:180px;max-width:320px;
-  padding:4px;background:var(--panel2);border:1px solid var(--line2);
-  border-radius:var(--radius-s);box-shadow:var(--shadow);
-  animation:popIn 140ms var(--ease)}
-#ctxmenu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;
-  padding:7px 10px;border-radius:6px;font-size:12.5px;color:var(--fg2);
+/* ---- 右键菜单 #ctxmenu（自绘，替代 WebView2 原生菜单） ----------------
+   玻璃浮层：与 .usage-pop / .tabmenu 同一层材质（--glass-float + 浮层磨砂），
+   顶部一道极淡的受光，行 = 14px 图标 + 标签 + 右侧等宽感快捷键。        */
+#ctxmenu{position:fixed;z-index:180;display:none;min-width:196px;max-width:340px;
+  padding:5px;border-radius:12px;border:1px solid var(--line2);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--fg) 6%,transparent),transparent 46%),
+    var(--glass-float);
+  -webkit-backdrop-filter:var(--glass-float-blur);backdrop-filter:var(--glass-float-blur);
+  box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.10);
+  animation:popIn 130ms var(--ease);outline:none}
+#ctxmenu button{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 9px;
+  text-align:left;border-radius:7px;font-size:12.5px;color:var(--fg2);white-space:nowrap;
   transition:background var(--dur) var(--ease),color var(--dur) var(--ease)}
-#ctxmenu button:hover{background:var(--raise);color:var(--fg)}
-#ctxmenu button.danger{color:var(--bad)}
-#ctxmenu button.danger:hover{background:color-mix(in srgb,var(--bad) 12%,transparent);
-  color:var(--bad)}
+#ctxmenu button:hover,#ctxmenu button:focus-visible{background:var(--raise2);color:var(--fg);outline:none}
+#ctxmenu button:disabled{opacity:.36;pointer-events:none}
 #ctxmenu button .uico{width:14px;height:14px;flex:none;color:var(--fg3)}
-#ctxmenu button:hover .uico{color:currentColor}
+#ctxmenu button:hover .uico,#ctxmenu button:focus-visible .uico{color:currentColor}
+#ctxmenu .mlabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#ctxmenu .mkbd{flex:none;margin-left:20px;font-size:10.5px;letter-spacing:.02em;color:var(--fg4)}
+#ctxmenu button:hover .mkbd,#ctxmenu button:focus-visible .mkbd{color:var(--fg3)}
+#ctxmenu .sep{height:1px;margin:4px 6px;background:var(--line)}
+#ctxmenu button.danger{color:var(--bad)}
+#ctxmenu button.danger:hover,#ctxmenu button.danger:focus-visible{
+  background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+#ctxmenu button.danger .uico{color:var(--bad)}
 #ctxmenu .mhead{font-size:10.5px;font-weight:700;letter-spacing:.05em;color:var(--fg3);
   padding:7px 10px 4px}
 #ctxmenu .mlist{max-height:280px;overflow-y:auto}
 #ctxmenu .mrow{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 #ctxmenu .mpath{font-family:var(--mono);font-size:10.5px;color:var(--fg4);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#ctxmenu .sep{height:1px;background:var(--line);margin:4px 6px}
 
 /* 通用浮层兜底：Spinner（搜索正在加载）。只作用于独立 span，
    避免把 .spin 加到按钮上时把按钮缩成圆环 */

@@ -159,6 +159,9 @@ const ICON_PATHS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   circle: '<circle cx="12" cy="12" r="9"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1 20 20M8.1 15.9 20 4"/>',
+  paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
+  selectAll: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M9 10h6M9 14h6"/>',
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   play: '<path d="m7 4 14 8-14 8V4Z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
@@ -399,7 +402,7 @@ const S = {
   providers: [], settings: {}, workspaces: [], sessions: [], sessionsTotal: 0, models: [],
   skills: [], skillsRoot: '',   // /skills、/skill 共用（启动时拉一次，/skills 强制刷新）
   usages: null, usagesLoading: false, usagesOpen: false, usagesPending: false, // 用量缓存（usages.summary）+ 左侧栏收纳浮层是否展开 + 加载中又来的强刷
-  tasks: [], tasksAt: 0, tasksOpen: false, tasksShown: null, tasksOpenGroups: new Set(), // 后台任务（tasks.list / tasks 事件）+ 收到列表的时刻 + 浮层是否展开 + 展开输出的任务 id + 浮层里按会话展开的分组
+  tasks: [], tasksAt: 0, tasksOpen: false, tasksShown: null, tasksOpenGroups: new Set(), // 后台任务（tasks.list / tasks 事件）+ 收到列表的时刻 + 浮层是否展开 + 展开输出的任务 id + 任务浮层里展开的分区（sec:run / sec:done / sec:other）
   connected: true, everConnected: false,
   dock: 'teamwork', dockOpen: false, settingsOpen: false, skillsOpen: false, flowlinkOpen: false,
   flowWorkspaces: [],      // FlowLink 工作区（远程工作区，执行在对端）
@@ -583,6 +586,24 @@ function fallbackClip(text) {
     return navigator.clipboard.writeText(text).then(() => true, () => execCopy(text));
   }
   return Promise.resolve(execCopy(text));
+}
+/* 读剪贴板文本：桌面壳的 host_clipboard_read（Win32 CF_UNICODETEXT）优先，
+   与写入同一条原生通道；纯浏览器没有该绑定，退回 Clipboard API。 */
+function readClipboard() {
+  if (typeof window.host_clipboard_read === 'function') {
+    try {
+      const p = window.host_clipboard_read();
+      return Promise.resolve(p).then(
+        r => (r && r.ok && typeof r.text === 'string') ? r.text : fallbackClipRead(),
+        () => fallbackClipRead());
+    } catch (e) { return fallbackClipRead(); }
+  }
+  return fallbackClipRead();
+}
+function fallbackClipRead() {
+  if (navigator.clipboard && navigator.clipboard.readText)
+    return navigator.clipboard.readText().then(t => String(t == null ? '' : t), () => '');
+  return Promise.resolve('');
 }
 function execCopy(text) {
   try {

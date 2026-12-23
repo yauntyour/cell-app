@@ -127,6 +127,34 @@ namespace app
         }
         return "{\"ok\":false}";
     }
+
+    // =====================================================================
+    //  clipboard_read — 原生读取剪贴板里的 Unicode 文本（与 clipboard_write
+    //  同一条 Win32 通道）。WebView2 的 navigator.clipboard.readText 依赖
+    //  权限与焦点，菜单/快捷键粘贴因此改走这里；没有文本（比如剪贴板里是
+    //  文件或图片）时返回 {"ok":true,"text":""}。
+    // =====================================================================
+    static std::string clipboard_read()
+    {
+        std::string text;
+        for (int attempt = 0; attempt < 8; ++attempt)
+        {
+            if (!OpenClipboard(nullptr))
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                continue;
+            }
+            if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+                if (const auto *p = static_cast<const wchar_t *>(GlobalLock(h)))
+                {
+                    text = cell::plat::wide_to_utf8(p);
+                    GlobalUnlock(h);
+                }
+            CloseClipboard();
+            break;
+        }
+        return nlohmann::json{{"ok", true}, {"text", text}}.dump();
+    }
 #endif
 
 #ifdef _WIN32
@@ -610,6 +638,23 @@ namespace app
         // 装到活的 webview 窗口上（UI 线程、run() 之前）。必须在 tray::attach
         // 之前调用：tray 的过程会链到这里的 proc，再链到 webview 自己的。
         static void set_controller(void *controller) { g_controller = controller; }
+
+        // 关掉 WebView2 自带的右键菜单（Edge 那套「返回 / 刷新 / 另存为 / 打印」）：
+        // 页面用 #ctxmenu 自绘统一样式的菜单（见 src/ui/src/js/07c-ctxmenu.js）。
+        static void native_menu_off(void *controller)
+        {
+            auto *c = static_cast<ICoreWebView2Controller *>(controller);
+            ICoreWebView2 *wv = nullptr;
+            if (!c || FAILED(c->get_CoreWebView2(&wv)) || !wv)
+                return;
+            ICoreWebView2Settings *s = nullptr;
+            if (SUCCEEDED(wv->get_Settings(&s)) && s)
+            {
+                s->put_AreDefaultContextMenusEnabled(FALSE);
+                s->Release();
+            }
+            wv->Release();
+        }
 
         static bool install(HWND hwnd, std::function<void(const std::string &)> eval)
         {
@@ -1522,6 +1567,7 @@ namespace app
                 {
                     frame::set_controller(c.value());
                     frame::page_background(255);
+                    frame::native_menu_off(c.value());
                 }
 #endif
                 // WebView2 has finished its one-time initialization by now (it
@@ -1648,6 +1694,11 @@ namespace app
                 // Win32 clipboard so text actually lands in Win+V history.
                 w.bind("host_clipboard_write", [&](std::string args) -> std::string
                        { return clipboard_write(args); });
+
+                // host_clipboard_read — 原生读剪贴板文本：Ctrl+V / 右键粘贴
+                // 与终端粘贴都走这条通道，不依赖 WebView2 的 Clipboard API。
+                w.bind("host_clipboard_read", [&](std::string) -> std::string
+                       { return clipboard_read(); });
 
                 // host_win — the borderless window's operations. The page draws
                 // its own title bar, so minimise / maximise / close / drag /

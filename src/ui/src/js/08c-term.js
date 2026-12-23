@@ -1067,13 +1067,21 @@
     });
     ime.addEventListener('paste', function (ev) {
       var t = ev.clipboardData ? ev.clipboardData.getData('text') : '';
-      if (!t) return;
-      ev.preventDefault();
-      CellTerm.pasteText(view, t);
+      if (t) {
+        ev.preventDefault();
+        CellTerm.pasteText(view, t);
+        return;
+      }
+      // WebView2 的 clipboardData 可能为空：退回桌面壳的原生剪贴板读
+      if (typeof readClipboard === 'function') {
+        ev.preventDefault();
+        readClipboard().then(function (txt) { if (txt) CellTerm.pasteText(view, txt); });
+      }
     });
   }
 
   function clipRead() {
+    if (typeof readClipboard === 'function') return readClipboard();
     try {
       if (navigator.clipboard && navigator.clipboard.readText) return navigator.clipboard.readText();
     } catch (e) {}
@@ -1363,6 +1371,13 @@
       schedule(view, true);
     },
     focus: function (view) { if (view && view.imeEl) { try { view.imeEl.focus({ preventScroll: true }); } catch (e) {} } },
+    // 从终端 DOM/子节点找回对应视图（右键菜单粘贴用）
+    viewOf: function (el) {
+      var root = el && el.closest ? el.closest('.ct-root') : null;
+      if (!root) return null;
+      for (var i = 0; i < mounted.length; i++) if (mounted[i] && mounted[i].root === root) return mounted[i];
+      return null;
+    },
     scrollBy: function (view, delta) {
       if (!view) return;
       var maxOff = maxScrollOffset(view);
