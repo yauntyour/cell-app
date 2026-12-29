@@ -332,7 +332,7 @@ lists the peers).
 | identity | `client_id` = 16 random bytes from libsodium (32 hex chars) |
 | pairing | **mutual**: each side shows a 512-bit base62 code, types the other's; the link key is sealed with a key derived from *both* codes, so neither side can finish alone |
 | link key | 32 random bytes, sealed like the API-key vault, in `.cell/links/<client_id>/.key`; it only exists after both codes have been exchanged |
-| sessions | a peer's workspaces are browsable per workspace → its sessions; a session opens as a tab whose turn runs there (model / tools / sandbox stay theirs) |
+| sessions | a peer's workspaces are browsable per workspace → its sessions; a session opens as a tab whose turn runs there (model / tools stay theirs) |
 | remote tab | the tab IS the normal UI, backed by the peer: the right dock (files / git / terminal), the session chips (usage / background tasks) and the session actions (compact / save / export / clear) all run the peer's own commands through one whitelisted `ws.call` — the PTY, the files and the numbers are the peer's, never this machine's |
 | watch | monitor mode: a read-only subscription to one workspace's live output — no input, no settings |
 | transfers | one JSONL file per transfer in `.cell/links/<client_id>/`, indexed by `.cell/links/transmission.json` (time, bytes, sender, subject, kind). What this cell sent is logged separately in `.cell/links/outbox.json` — the peer is the only side that stores the delivered copy, so the "已发送" list is our own record (attachment *metadata* only, never the bytes) |
@@ -342,6 +342,33 @@ lists the peers).
 | disconnect | deleting `<client_id>/.key` (the record and every received file stay; re-pair to use it again) |
 
 Full protocol, threat model and every command: [`docs/flowlink.md`](docs/flowlink.md).
+
+## Workspace memory and the `mm` tool
+
+Every workspace can carry notes in `<cwd>/.cell/mm/<UTC time>-<Title>.md`
+(`YYYYMMDD-HHMMSS-Title.md`). The agent reaches them through the `mm` host
+tool, which also gives read-only access to the Agent system's stored data
+records across all workspaces:
+
+- `remember` — create a workspace memory note (title + content).
+- `notes` — list/search workspace memory notes (name or content match). Returns
+  only file info and relative `.cell/mm/...` paths, never the body — the agent
+  reads it with the `read` tool. File info comes from the core's `find`
+  implementation.
+- `sessions` / `archives` — list stored sessions and a session's `saved/*.jsonl`
+  compaction archives (`archives` works for working sessions too).
+- `search` — search Agent data records (session transcripts, saved archives,
+  teamwork stores, workflow transcripts, notices, usage records and logs)
+  read-only via the core's `rg` implementation; hits include user/assistant
+  text, CoT/reasoning and tool-call arguments/results.
+- `read` — return the full detailed transcript of a session, a saved archive,
+  or a record file inside a session folder (including CoT and tool-call
+  results), with `offset`/`limit` pagination.
+
+A session that is currently live in an open workspace is **working**: `mm`
+refuses its live records and skips them in searches, while its `saved/`
+archives stay readable and searchable. Credentials, keys and config are never
+exposed.
 
 ## The UI
 
@@ -359,7 +386,7 @@ generous whitespace. All tokens live in `src/ui/src/css/00-tokens.css`.
 - **Workspaces as tabs** — one tab per open directory; tabs show a busy
   pulse and unread badges. Background tabs keep accumulating events.
 - **Hero empty state** — a centered logo + *构建未至之境* + preview badge,
-  the current workspace and sandbox-mode chips, and the floating composer;
+  the current workspace chip, and the floating composer;
   when no workspace is open it becomes an *open a workspace* call to action.
 - **Chat** — right-aligned user bubbles, avatar-less assistant prose with a
   22px logo avatar, collapsible reasoning, compact tool rows (policy,
@@ -424,11 +451,11 @@ generous whitespace. All tokens live in `src/ui/src/css/00-tokens.css`.
   plan it" path.
 - **Slash commands** — `/` opens a fuzzy palette with descriptions and
   context-aware argument hints (sessions of the current workspace, models,
-  providers, sandbox modes, jobs, …): `/new /session /model /balance /provider
-  /think /tools /sandbox /autoallow /compact /auto-continue /stop /teamwork
+  providers, jobs, …): `/new /session /model /balance /provider
+  /think /tools /autoallow /compact /auto-continue /stop /teamwork
   /notice /workspace /theme /git /worktree /files /terminal /help`.
 - **Settings page** — providers, model, agent (thinking/tools/system
-  prompt), sandbox, compaction, performance limits, theme and animation
+  prompt), compaction, performance limits, theme and animation
   level; everything maps to the same config the CLI writes. Provider/model/
   agent changes are refused while a turn is running (the engine reads that
   config on its worker thread); retry when it finishes. Teamwork jobs are

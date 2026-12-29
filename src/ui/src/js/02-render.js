@@ -491,11 +491,9 @@ function renderStatLine() {
   // 远程页签报对端的实际值：状态行说「在执行回合的那台机器上是什么」
   const remote = !!t.remote;
   const model = remote ? (effModelText(t) || '(对端无模型)') : (S.model || '(无模型)');
-  const sb = remote ? effSandbox(t) : S.sandbox;
   const tools = remote ? effTools(t) : (S.tools !== false);
-  const sandbox = { 'read-only': '只读', 'edit-only': '仅编辑', 'full-access': '完全访问' }[sb] || sb || '—';
   left.textContent = (remote ? flPeerLabel(t.remote.cell) + ' · ' : '')
-    + model + ' · ' + sandbox + ' · ' + (tools ? '工具开' : '工具关');
+    + model + ' · ' + (tools ? '工具开' : '工具关');
 }
 
 /* ---------- 思考级别菜单（保留兼容；不再自动写 #statRight） ---------- */

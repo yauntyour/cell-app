@@ -264,10 +264,6 @@
 #settings .splash-thumb{width:30px;height:30px;border-radius:7px;object-fit:cover;
   border:1px solid var(--line2);background:var(--bg3);flex:none}
 
-/* ---- 沙箱 ---------------------------------------------------------- */
-#settings .sandbox-opt{display:inline-flex;align-items:center;justify-content:center}
-#settings .sandbox-opt-name{font-size:12.5px;white-space:nowrap}
-
 /* ---- 外观 ---------------------------------------------------------- */
 #settings .themegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:9px}
 #settings .themecard{display:flex;flex-direction:column;gap:8px;padding:11px 12px;

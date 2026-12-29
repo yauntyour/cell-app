@@ -34,7 +34,6 @@ const TOOL_ICON = {
   think: 'sparkles', todo: 'checkCircle', todo_write: 'checkCircle', plan: 'checkCircle',
   teamwork: 'users', tw: 'users', subagent: 'users', agent: 'users',
 };
-const SANDBOX_LABEL = { 'read-only': '只读', 'edit-only': '仅编辑', 'full-access': '完全访问' };
 function toolZh(name) {
   const n = String(name || '');
   return TOOL_ZH[n] || TOOL_ZH[n.toLowerCase()] || n || '工具';
@@ -789,10 +788,10 @@ function renderChat(ws) {
     if (wrap.__mode !== 'hero') { wrap.__mode = 'hero'; wrap.replaceChildren(); t._md.clear(); }
     if (!wrap.firstChild) wrap.appendChild(emptyState());
     else {
-      // 空态重绘时只刷新 chips（沙箱模式/工作区名可能在别处被改），
+      // 空态重绘时只刷新 chips（工作区名可能在别处被改），
       // 不整块替换 hero，避免闪烁
       const chips = wrap.querySelector('.hero-box .hero-chips');
-      if (chips) chips.replaceChildren(heroWsChip(t), heroModeChip());
+      if (chips) chips.replaceChildren(heroWsChip(t));
     }
     paintJump(ws);
     return;
@@ -932,7 +931,6 @@ function emptyState() {
   box.appendChild(heroBrandRow('构建未至之境', true));
   const chips = el('div', 'hero-chips');
   chips.appendChild(heroWsChip(t));
-  chips.appendChild(heroModeChip());
   box.appendChild(chips);
   return heroWrap(box);
 }
@@ -981,32 +979,6 @@ function heroWsChip(t) {
     popMenu(b, rows);
   };
   return b;
-}
-function heroModeChip() {
-  const b = el('button', 'hchip');
-  const mode = S.sandbox || 'full-access';
-  b.title = '切换沙箱模式';
-  b.appendChild(iconEl('shield', 'sm'));
-  b.appendChild(el('span', null, SANDBOX_LABEL[mode] || mode));
-  b.appendChild(iconEl('chevronDown', 'sm'));
-  b.onclick = ev => {
-    ev.stopPropagation();
-    const rows = SANDBOX_MODES.map(m => ({
-      label: SANDBOX_LABEL[m.v] || m.v, hint: m.desc, icon: 'shield', active: m.v === (S.sandbox || ''),
-      on: () => setSandboxMode(m.v),
-    }));
-    popMenu(b, rows);
-  };
-  return b;
-}
-function setSandboxMode(mode) {
-  if (mode === S.sandbox) return;
-  cmd('settings.set', { patch: { sandbox_mode: mode } }).then(out => {
-    if (!out || out.ok === false) return;
-    S.sandbox = mode;
-    renderChat(S.active);
-    toast('沙箱模式：' + (SANDBOX_LABEL[mode] || mode), 'ok', 1600);
-  });
 }
 // 轻量弹出菜单（挂在 body 上，fixed 定位；点外部 / Esc 关闭）
 let hMenuEl = null;

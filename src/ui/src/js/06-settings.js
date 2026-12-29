@@ -1,16 +1,15 @@
 /* ---------- J. 设置页 ----------------------------------------------
    整页浮层（#settings 的定位/显隐由 04-layout.css 提供），左侧 220px 分节
-   导航 + 右侧 max 720 内容列。分节：外观 / 模型 / 供应商 / 代理 / 沙箱 /
-   上下文 / 性能 / 关于。保留原有全部命令与行为（providers.add/rm/select、
+   导航 + 右侧 max 720 内容列。分节：外观 / 模型 / 供应商 / 代理 /
+   上下文 / 性能 / 互联 / 关于。保留原有全部命令与行为（providers.add/rm/select、
    provider.set_key、models.fetch、model.set、settings.set 的 think/tools/
-   system prompt/sandbox/compaction/perf），只是重排了 DOM 与观感。        */
+   system prompt/autoallow/compaction/perf），只是重排了 DOM 与观感。        */
 
 const SET_SECTIONS = [
   { id: 'appearance', label: '外观', icon: 'sliders' },
   { id: 'models', label: '模型', icon: 'sparkles' },
   { id: 'providers', label: '供应商', icon: 'layers' },
   { id: 'agent', label: '代理', icon: 'cpu' },
-  { id: 'sandbox', label: '沙箱', icon: 'shield' },
   { id: 'context', label: '上下文', icon: 'database' },
   { id: 'perf', label: '性能', icon: 'gauge' },
   { id: 'flowlink', label: '互联', icon: 'link' },
@@ -289,7 +288,6 @@ function setSectionDesc(id) {
     case 'models': return '当前模型与供应商可用模型列表，切换后作用于之后的新回合。';
     case 'providers': return '管理 API 供应商与密钥；密钥保存在本机凭据库，不会回显明文。';
     case 'agent': return '思考级别、工具调用开关与系统提示词。';
-    case 'sandbox': return '执行与写入的权限边界；自动放行仅在完全访问模式下生效。';
     case 'context': return '自动上下文压缩与压缩专用供应商 / 模型。';
     case 'perf': return '工具线程池大小与团队协作子代理上限，修改在后续回合生效。';
     case 'about': return '版本、运行状态、已打开工作区与快捷键。';
@@ -403,7 +401,6 @@ function buildSection(id) {
   if (id === 'providers') return buildProviders(st);
   if (id === 'models') return buildModels(st);
   if (id === 'agent') return buildAgent(st);
-  if (id === 'sandbox') return buildSandbox(st);
   if (id === 'context') return buildContext(st);
   if (id === 'perf') return buildPerf(st);
   if (id === 'flowlink') return buildInterconnect();
@@ -706,8 +703,12 @@ function buildAgent(st) {
 
   const toolsRow = switchRow('启用工具调用', st.tools !== false, v => setPatch({ tools: v }),
     '关闭后模型只能回复文本，无法读写文件或执行命令。');
+  const autoRow = switchRow('自动放行（autoallow）', !!st.autoallow, v => setPatch({ autoallow: v }),
+    '开启后 exec 调用由 LLM 依据 reason 判断是否直接执行，不再逐次请求审批。');
   const toolsCard = el('div', 'set-row-block');
   toolsCard.appendChild(toolsRow);
+  toolsCard.appendChild(el('div', 'set-divider'));
+  toolsCard.appendChild(autoRow);
   s.appendChild(card([setCardHead('推理与工具'), thinkField, el('div', 'set-divider'), toolsCard]));
 
   // 系统提示词
@@ -721,60 +722,6 @@ function buildAgent(st) {
   foot.appendChild(saveSp);
   s.appendChild(card([setCardHead('系统提示词'), sp, foot]));
   return s;
-}
-
-/* 4.4 沙箱 */
-function buildSandbox(st) {
-  const s = sec('sandbox', '沙箱', '执行与写入的权限边界。autoallow（自动放行）仅在完全访问模式下生效。');
-  const cur = st.sandbox_mode || S.sandbox || 'full-access';
-  const curDef = SANDBOX_MODES.find(m => m.v === cur) || SANDBOX_MODES[SANDBOX_MODES.length - 1];
-  const seg = el('div', 'seg seg-wide');
-  const desc = el('div', 'set-hint');
-  const paintDesc = v => {
-    const m = SANDBOX_MODES.find(x => x.v === v) || curDef;
-    desc.textContent = m.desc;
-  };
-  for (const m of SANDBOX_MODES) {
-    const b = el('button', 'sandbox-opt' + (m.v === cur ? ' on' : ''));
-    b.type = 'button';
-    b.title = m.desc;
-    b.appendChild(el('span', 'sandbox-opt-name', sandboxLabel(m.v)));
-    seg.appendChild(b);
-    b.onclick = () => {
-      if (b.classList.contains('on')) return;
-      setPatch({ sandbox_mode: m.v }).then(out => {
-        if (out && out.ok !== false) {
-          S.sandbox = m.v;
-          $$('.sandbox-opt', seg).forEach(x => x.classList.toggle('on', x === b));
-          paintDesc(m.v);
-          updateAutoNote();
-          setCall('renderStatLine');
-        }
-      });
-    };
-  }
-  paintDesc(cur);
-  const modeField = el('div', 'set-field');
-  modeField.appendChild(el('label', 'set-label', '沙箱模式'));
-  modeField.appendChild(seg);
-  modeField.appendChild(desc);
-
-  const autoRow = switchRow('自动放行（autoallow）', !!st.autoallow, v => setPatch({ autoallow: v }).then(() => updateAutoNote()),
-    '开启后工具调用不再逐次请求审批；仅在「完全访问」模式下真正生效。');
-  const noteWrap = el('div', 'set-note-wrap');
-  function updateAutoNote() {
-    const auto = !!(S.settings || {}).autoallow;
-    const mode = (S.settings || {}).sandbox_mode || S.sandbox || 'full-access';
-    noteWrap.replaceChildren();
-    if (auto && mode === 'full-access') noteWrap.appendChild(setNote('自动放行已开启：完全访问模式下的工具调用将不再请求审批。', 'warn'));
-    else if (auto) noteWrap.appendChild(setNote('自动放行已开启，但当前不是完全访问模式，因此不会生效。', 'info'));
-  }
-  updateAutoNote();
-  s.appendChild(card([setCardHead('权限模式'), modeField, el('div', 'set-divider'), autoRow, noteWrap]));
-  return s;
-}
-function sandboxLabel(v) {
-  return v === 'read-only' ? '只读' : v === 'edit-only' ? '仅编辑' : v === 'full-access' ? '完全访问' : v;
 }
 
 /* 4.5 上下文 */
@@ -1117,7 +1064,6 @@ function buildAbout(st) {
     ['连接', S.mode === 'demo' ? '演示模式（数据不持久化）' : (S.connected ? '已连接本地服务' : '连接断开，正在重试')],
     ['模型', modelShortName() || '(未选择)'],
     ['供应商', (curProvider && curProvider.name) || S.provider || '(未选择)'],
-    ['沙箱', sandboxLabel(st.sandbox_mode || S.sandbox || 'full-access') + ' · ' + (st.sandbox_mode || S.sandbox || 'full-access')],
     ['工具调用', st.tools === false ? '已关闭' : '已开启'],
     ['思考级别', (lv ? lv.name + ' · ' + lv.desc : 'off')],
     ['上下文压缩', st.compact_auto ? '已开启' : '已关闭'],

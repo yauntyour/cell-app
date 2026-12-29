@@ -2092,7 +2092,7 @@ async function openFlowWorkspace(cell, cwd, name, session) {
     // 对端可能正在这个工作区里跑回合：对一下忙态，页签才不会假装空闲
     flSyncRemoteBusy(t);
     // the turn settings belong to the peer: read them once so the composer
-    // paints its real model / thinking / sandbox instead of a placeholder
+    // paints its real model / thinking / tools instead of a placeholder
     flLoadRemoteConf(t);
     // 对端这个工作区当前在用的会话：chip（用量 / 后台任务）按会话统计，
     // 没有它就只能显示「—」。顺带把对端的数字先取一次，页签一打开就是真值。
@@ -2315,7 +2315,7 @@ async function flLoadRemoteConf(t, withModels) {
 }
 
 /* 改对端的回合设置。patch 只会带 ws.config.set 认的键：
-   provider / model / think_level / tools / sandbox_mode。 */
+   provider / model / think_level / tools / autoallow。 */
 async function flPatchRemoteConf(t, patch, okMsg) {
   if (!t || !t.remote || t.remote.mode === 'watch') return false;
   const out = await cmd('flowlink.ws.config.set', { cell: t.remote.cell, patch: patch });
@@ -2331,11 +2331,11 @@ async function flPatchRemoteConf(t, patch, okMsg) {
   return true;
 }
 
-/* 远程页签上的 /model /provider /think /tools /sandbox：同一条命令路径，
+/* 远程页签上的 /model /provider /think /tools /autoallow：同一条命令路径，
    但落到对端。返回 true = 已处理（execSlash 不再往下走本机分支）。 */
 function flRemoteSlash(t, name, arg) {
   if (!t || !t.remote) return false;
-  const SET = ['/model', '/provider', '/think', '/tools', '/sandbox', '/autoallow'];
+  const SET = ['/model', '/provider', '/think', '/tools', '/autoallow'];
   if (t.remote.mode === 'watch') {
     if (SET.includes(name)) {
       toast('监视模式：只能看，不能改对端设置', 'info', 2600);
@@ -2375,11 +2375,6 @@ function flRemoteSlash(t, name, arg) {
     case '/tools': {
       const on = !arg ? !effTools(t) : !/^(off|0|false|no)$/i.test(arg);
       flPatchRemoteConf(t, { tools: on }, '对端工具调用：' + (on ? '开' : '关'));
-      return true;
-    }
-    case '/sandbox': {
-      if (!arg) { toast('用法：/sandbox ' + SANDBOX_MODES.map(m => m.v).join('|')); return true; }
-      setSandboxMode(arg);
       return true;
     }
     case '/autoallow': {

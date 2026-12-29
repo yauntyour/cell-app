@@ -395,8 +395,8 @@ workspace names).
 | `ws.list` | — | `{ok,workspaces:[{ws,cwd,session,busy,active,open}]}` |
 | `ws.sessions` | `{cwd}` | `{ok,cwd,sessions:[{id,title,mtime,msgs,active,busy}]}` — newest first; `busy` is true only for the session the workspace is actually running |
 | `ws.history` | `{cwd,id}` | `{ok,id,total,entries,archives}` — same entry shape as `session.history` |
-| `ws.config` | — | `{ok,config}` — how a turn runs **here**: `model`, `model_set`, `provider`, `providers`, `sandbox`, `tools`, `settings{think_level,…}` |
-| `ws.config.set` | `{patch:{provider?,model?,think_level?,tools?,sandbox_mode?,autoallow?}}` | `{ok,config}` — writes this machine's turn settings |
+| `ws.config` | — | `{ok,config}` — how a turn runs **here**: `model`, `model_set`, `provider`, `providers`, `tools`, `settings{think_level,…}` |
+| `ws.config.set` | `{patch:{provider?,model?,think_level?,tools?,autoallow?}}` | `{ok,config}` — writes this machine's turn settings |
 | `ws.models` | — | `{ok,models:[…]}` — this cell's provider model list (a network call) |
 | `ws.call` | `{method,cwd,args?,local_ws?}` | the reply of `method`, run by this cell with `ws` resolved from `cwd` — the remote tab's right dock and session chips (see below) |
 | `fs.ls` | `{path}` | `{path,items:[{name,dir,size}]}` |

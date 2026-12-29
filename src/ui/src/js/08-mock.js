@@ -30,7 +30,7 @@ const Mock = {
     { name: 'deepseek', api_style: 'openai-chat', base: 'https://api.deepseek.com/v1', proxy: '', has_key: false, current: false },
   ],
   settings: {
-    think_level: 2, tools: true, sandbox_mode: 'full-access', autoallow: false,
+    think_level: 2, tools: true, autoallow: false,
     compact_auto: true, compact_provider: '', compact_model: '',
     system_prompt: 'You are a helpful assistant.', teamwork_max_children: 5, max_threads: 8,
   },
@@ -172,7 +172,7 @@ const Mock = {
     return {
       t: 'hello', ws: cur ? cur.ws : this.A, active: this.A, session: sid, cwd: cur ? cur.cwd : this.cwdA,
       model: this.model, model_set: String(this.model).indexOf(':') > 0,
-      provider: cp, sandbox: this.settings.sandbox_mode, tools: true,
+      provider: cp, tools: true,
       providers: this.providers, settings: this.settings, busy: false,
       promptChars: 1240, skills: 3, promptInjected: true,
       history: [],

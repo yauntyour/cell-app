@@ -22,11 +22,6 @@ const THINK_LEVELS = [
   { v: 3, name: 'high', desc: '高强度' },
   { v: 4, name: 'max', desc: '最高强度，最慢' },
 ];
-const SANDBOX_MODES = [
-  { v: 'read-only', desc: '只读：禁止任何写入/执行' },
-  { v: 'edit-only', desc: '仅编辑：允许改文件，禁止执行命令' },
-  { v: 'full-access', desc: '完全访问：可读写并执行命令' },
-];
 const TOPIC_ZH = { worker: '子代理', compact: '压缩', review: '评审', stage: '阶段', gate: '关卡', job: '任务' };
 
 // 斜杠指令集
@@ -39,8 +34,7 @@ const COMMANDS = [
   { name: '/provider', usage: '/provider [name]', desc: '切换供应商', ctx: 'providers' },
   { name: '/think', usage: '/think <level>', desc: '设置思考级别 0-4', ctx: 'think' },
   { name: '/tools', usage: '/tools <on|off>', desc: '开关工具调用', ctx: 'onoff' },
-  { name: '/sandbox', usage: '/sandbox <mode>', desc: '设置沙箱模式', ctx: 'sandbox' },
-  { name: '/autoallow', usage: '/autoallow <on|off>', desc: '自动放行（仅完全访问）', ctx: 'onoff' },
+  { name: '/autoallow', usage: '/autoallow <on|off>', desc: '自动放行：exec 由 LLM 依据 reason 判断是否直接执行', ctx: 'onoff' },
   { name: '/compact', usage: '/compact [auto on|off]', desc: '立即压缩当前上下文（对齐 CLI）；auto on|off 开关自动压缩', ctx: 'compact' },
   { name: '/skills', usage: '/skills', desc: '列出可用技能（.cell/skills）', run: t => listSkills(t) },
   { name: '/skill', usage: '/skill <name>', desc: '把技能正文注入当前会话（对齐 CLI）', ctx: 'skills' },
@@ -395,7 +389,7 @@ const S = {
   mode: MOCK ? 'demo' : 'live',
   theme: '',
   active: '', tabOrder: [], tabs: new Map(),
-  model: '', provider: '', sandbox: 'full-access', tools: true,
+  model: '', provider: '', tools: true,
   // modelSet: 权威的「已选模型」标志（后端 state.model_set）。model 里只剩
   // 供应商名时它是 false —— 输入栏据此强制提醒，别再靠冒号猜字符串形状
   modelSet: true,
@@ -840,7 +834,6 @@ function applyHello(st, rebuild, opts) {
     // 左下角余额跟着当前供应商走：切换后立即查一次（函数由 06-settings.js 提供）
     if (typeof refreshSidebarBalance === 'function') refreshSidebarBalance();
   }
-  if (st.sandbox) S.sandbox = st.sandbox;
   if (st.settings) S.settings = Object.assign({}, S.settings, st.settings);
   if (st.providers) S.providers = st.providers;
   if (Array.isArray(st.tools)) S.tools = true; else if (typeof st.tools === 'boolean') S.tools = st.tools;

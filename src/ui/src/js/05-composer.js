@@ -36,14 +36,9 @@ const CMP_MODES = [
   { v: 'attach', label: '附件', icon: 'clip', desc: '拖入或粘贴文件，随消息一起发送' },
   { v: 'team', label: 'Teamwork', icon: 'users', desc: '编排多代理团队工作流' },
 ];
-const CMP_SANDBOX = {
-  'read-only': { label: '只读', icon: 'eye', desc: '禁止任何写入或执行' },
-  'edit-only': { label: '仅编辑', icon: 'pencil', desc: '允许修改文件，禁止执行命令' },
-  'full-access': { label: '完全访问', icon: 'terminal', desc: '可读写并执行命令' },
-};
 const CMP_CMD_ICONS = {
   '/new': 'plus', '/clear': 'trash', '/session': 'message', '/model': 'cpu',
-  '/provider': 'database', '/think': 'bulb', '/tools': 'settings', '/sandbox': 'terminal',
+  '/provider': 'database', '/think': 'bulb', '/tools': 'settings',
   '/autoallow': 'check', '/compact': 'archive', '/stop': 'stop', '/teamwork': 'users',
   '/skills': 'sparkles', '/skill': 'layers',
   '/save': 'mark', '/export': 'download', '/reload': 'refresh', '/usages': 'layers',
@@ -54,7 +49,7 @@ const CMP_CMD_ICONS = {
 };
 const CMP_ARG_ICONS = {
   sessions: 'message', models: 'cpu', providers: 'database', think: 'bulb',
-  sandbox: 'terminal', onoff: 'check', theme: 'eye', teamwork: 'users', workspaces: 'folder',
+  onoff: 'check', theme: 'eye', teamwork: 'users', workspaces: 'folder',
   compact: 'archive', skills: 'layers', export: 'download',
 };
 
@@ -195,13 +190,6 @@ function buildComposerDom() {
   modeChip.title = '输入模式（Shift+Tab 切换）';
   modeChip.setAttribute('aria-haspopup', 'menu');
   left.appendChild(modeChip);
-
-  const sandboxChip = el('button', 'cmp-chip');
-  sandboxChip.id = 'sandboxChip';
-  sandboxChip.type = 'button';
-  sandboxChip.title = '沙箱模式';
-  sandboxChip.setAttribute('aria-haspopup', 'menu');
-  left.appendChild(sandboxChip);
 
   /* 工具调用开关：紧挨访问权限（两者都是「这一回合能做什么」的边界），
      点一下直接开/关（弹菜单反而多一步），状态用文字 + 小圆点表达 */
@@ -557,8 +545,6 @@ function bindComposer() {
 
   const modeChip = $('#modeChip');
   if (modeChip) modeChip.addEventListener('click', () => toggleModeMenu(modeChip));
-  const sandboxChip = $('#sandboxChip');
-  if (sandboxChip) sandboxChip.addEventListener('click', () => toggleSandboxMenu(sandboxChip));
   const toolsChip = $('#toolsChip');
   if (toolsChip) toolsChip.addEventListener('click', () => toggleTools());
   const providerChip = $('#providerChip');
@@ -747,19 +733,6 @@ function paintModeChip(mode) {
   chip.setAttribute('aria-expanded', cmpMenu && cmpMenu.kind === 'mode' ? 'true' : 'false');
 }
 
-function paintSandboxChip(mode) {
-  const chip = $('#sandboxChip');
-  if (!chip) return;
-  const m = CMP_SANDBOX[mode] || CMP_SANDBOX['full-access'];
-  chip.innerHTML = '<span class="cmp-chip-ico">' + iconHtml(m.icon) + '</span>'
-    + '<span class="cmp-chip-txt"></span>'
-    + '<span class="cmp-chev">' + iconHtml('chevronDown') + '</span>';
-  const txt = chip.querySelector('.cmp-chip-txt');
-  if (txt) txt.textContent = m.label;
-  chip.title = '沙箱模式：' + m.label + ' · ' + m.desc;
-  chip.setAttribute('aria-expanded', cmpMenu && cmpMenu.kind === 'sandbox' ? 'true' : 'false');
-}
-
 /* S.model 是「供应商:模型」（核心的 model_label），但输入栏的圆钮只放模型名：
    供应商有自己的 chip，模型名再带上只会被挤成省略号。 */
 function shortModelLabel(model, provider) {
@@ -802,11 +775,6 @@ function effThink(t) {
 function effTools(t) {
   const c = t && t.remote ? flRemoteConf(t) : null;
   return c ? c.tools !== false : true;
-}
-function effSandbox(t) {
-  const c = t && t.remote ? flRemoteConf(t) : null;
-  if (!c) return 'full-access';
-  return c.sandbox || c.sandbox_mode || 'full-access';
 }
 /* 远程页签还没读到对端设置时，chip 用这个标题说明「正在读对端」 */
 function effPending(t) {
@@ -1026,7 +994,6 @@ function flLockChips() {
     const lv = b.querySelector('.cmp-think-lv');
     if (lv) { lv.textContent = ''; lv.classList.remove('on'); }
   };
-  set('#sandboxChip', '对端', '监视模式：沙箱由会话所在的那台机器决定');
   set('#toolsChip', '对端', '监视模式：工具开关由会话所在的那台机器决定');
   set('#providerChip', '对端', '监视模式：供应商由会话所在的那台机器决定');
   set('#modelChip', '对端模型', '监视模式：模型由会话所在的那台机器决定');
@@ -1064,10 +1031,9 @@ function renderComposer() {
     renderChips(null);
     paintQueue(null);
     if (send) { send.disabled = true; send.classList.remove('stop'); send.innerHTML = CMP_ICON_SEND; send.title = '先打开一个工作区'; }
-    ['#modeChip', '#sandboxChip', '#toolsChip', '#providerChip', '#modelChip', '#thinkChip', '#btnAttach']
+    ['#modeChip', '#toolsChip', '#providerChip', '#modelChip', '#thinkChip', '#btnAttach']
       .forEach(s => { const b = $(s); if (b) b.disabled = true; });
     paintModeChip('text');
-    paintSandboxChip(S.sandbox || 'full-access');
     paintToolsChip(null);
     paintProviderChip(null);
     paintModelChip(null);
@@ -1084,10 +1050,9 @@ function renderComposer() {
   ta.disabled = false;
   const mode = t.composer.mode || 'text';
   if (composer) composer.classList.toggle('team', mode === 'team');
-  ['#modeChip', '#sandboxChip', '#toolsChip', '#providerChip', '#modelChip', '#thinkChip', '#btnAttach']
+  ['#modeChip', '#toolsChip', '#providerChip', '#modelChip', '#thinkChip', '#btnAttach']
     .forEach(s => { const b = $(s); if (b) b.disabled = false; });
   paintModeChip(mode);
-  paintSandboxChip(t && t.remote ? effSandbox(t) : (S.sandbox || 'full-access'));
   paintToolsChip(t);
   paintProviderChip(t);
   paintModelChip(t);
@@ -1701,25 +1666,6 @@ function toggleModeMenu(anchor) {
   });
 }
 
-function toggleSandboxMenu(anchor) {
-  const t = curTab();
-  if (!t) return;
-  const cur = t.remote ? effSandbox(t) : (S.sandbox || 'full-access');
-  openComposerMenu(anchor, {
-    kind: 'sandbox',
-    build: menu => {
-      menu.appendChild(cmpMenuHead('沙箱模式'));
-      for (const m of SANDBOX_MODES) {
-        const info = CMP_SANDBOX[m.v] || { label: m.v, icon: 'terminal', desc: m.desc };
-        const row = cmpMenuRow(info.icon, info.label, m.desc || info.desc, cur === m.v);
-        row.onclick = () => { closeComposerMenu(false); if (cur !== m.v) setSandboxMode(m.v); else focusInput(); };
-        menu.appendChild(row);
-      }
-      if (t.remote) menu.appendChild(el('div', 'cmp-menu-hint', '沙箱属于 ' + effPeer(t) + '：改的是对端的权限边界'));
-    },
-  });
-}
-
 /* 远程页签的模型列表来自对端（它自己的供应商与密钥）：本地 S.models 是
    本机供应商的列表，拿它去给远程会话选模型只会选出一个对端不存在的名字。 */
 function modelListFor(t) {
@@ -1930,28 +1876,6 @@ async function switchModel(m) {
   focusInput();
 }
 
-async function setSandboxMode(v) {
-  closeComposerMenu(false);
-  const info = CMP_SANDBOX[v] || { label: v };
-  const t = curTab();
-  // 远程页签：沙箱边界属于对端
-  if (t && t.remote) {
-    await flPatchRemoteConf(t, { sandbox_mode: v }, '对端沙箱：' + info.label);
-    focusInput();
-    return;
-  }
-  const out = await cmd('settings.set', { patch: { sandbox_mode: v } });
-  if (!out || out.ok === false) return;
-  S.sandbox = v;
-  if (!S.settings) S.settings = {};
-  S.settings.sandbox_mode = v;
-  try { await resync(); } catch (e) {}
-  renderComposer();
-  if (typeof renderStatLine === 'function') renderStatLine();
-  toast('沙箱模式：' + info.label, 'ok');
-  focusInput();
-}
-
 /* ---------- I8. 斜杠面板 ------------------------------------------- */
 // 面板浮在输入卡之上，高度不能顶穿 #centre 的顶边（标签栏/横幅下沿）。
 // 把可用高度写进 --slash-max，CSS 用 min(360px, var(--slash-max)) 取用——
@@ -2002,9 +1926,6 @@ function slashArgItems(cmdName) {
     }
     case 'think':
       for (const l of THINK_LEVELS) add(l.name + ' (' + l.v + ')', String(l.v), l.desc);
-      break;
-    case 'sandbox':
-      for (const m of SANDBOX_MODES) add(m.v, m.v, m.desc);
       break;
     case 'onoff':
       add('on', 'on', '开启'); add('off', 'off', '关闭');
@@ -2500,7 +2421,7 @@ function applySlash(e) {
   const full = head + ' ' + (e.insert || e.label);
   // 单参数指令：直接执行并清空输入框（是否生效由 execSlash 的 toast 提示）；
   // 其余（多段指令的中间补全）保留补全文本，等下一步继续选
-  if (['/model', '/provider', '/think', '/sandbox', '/tools', '/autoallow', '/compact', '/theme', '/session', '/workspace', '/skill'].includes(head)
+  if (['/model', '/provider', '/think', '/tools', '/autoallow', '/compact', '/theme', '/session', '/workspace', '/skill'].includes(head)
       && e.insert && !String(e.insert).endsWith(' ')) {
     syncComposerText('');
     execSlash(t, head, String(e.insert));
@@ -2647,12 +2568,6 @@ async function execSlash(t, name, arg) {
         if (out && out.ok !== false) S.tools = on;
         return afterSet(out, '工具调用：' + (on ? '开' : '关'));
       });
-    }
-    case '/sandbox': {
-      if (!arg) { toast('用法：/sandbox ' + SANDBOX_MODES.map(x => x.v).join('|')); break; }
-      const m = SANDBOX_MODES.find(x => x.v === arg);
-      if (!m) { toast('无效的沙箱模式：' + arg + '（' + SANDBOX_MODES.map(x => x.v).join(' / ') + '）', 'bad'); break; }
-      return setSandboxMode(m.v);
     }
     case '/autoallow': {
       if (!arg) { toast('自动放行：' + ((S.settings || {}).autoallow ? '开' : '关'), 'ok'); break; }

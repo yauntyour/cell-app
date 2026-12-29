@@ -1083,7 +1083,7 @@ namespace app
                                                 : fl_serve_agent_stop(params, err);
             }
             // the knobs that decide HOW a remote turn runs here: provider, model,
-            // thinking budget, sandbox mode and the tool switch. Same gate as
+            // thinking budget and the tool switch. Same gate as
             // running a turn on this machine — whoever may start a turn here may
             // also say which model it runs with (otherwise every remote turn
             // would silently inherit whatever this cell happened to select).
@@ -1203,7 +1203,7 @@ namespace app
         // ---- FlowLink: the remote composer's settings ----------------------
         // One description of "how a turn runs on this machine", shaped like the
         // `hello` state the frontends already understand (model / model_set /
-        // provider / providers / sandbox / tools / settings), so a remote tab can
+        // provider / providers / tools / settings), so a remote tab can
         // paint the same chips with the peer's real values instead of "对端".
         nlohmann::json fl_config_json()
         {
@@ -1213,7 +1213,6 @@ namespace app
             j["provider"] = cfg.providers.empty()
                                 ? ""
                                 : (cfg.current_provider.empty() ? cfg.providers[0].name : cfg.current_provider);
-            j["sandbox"] = cell::box::mode_name(cell::box::sandbox_mode());
             j["tools"] = cfg.tools;
             j["providers"] = providers_json();
             return j;
@@ -1788,6 +1787,1486 @@ namespace app
             return {t};
         }
 
+        // ---- mm: workspace memory + read-only Agent data records -----------
+        // Two spaces behind one tool:
+        //   1. workspace memory notes: <cwd>/.cell/mm/<UTC stamp>-<Title>.md.
+        //      The agent writes notes here; listing/searching returns ONLY
+        //      file info and paths so the agent reads bodies with the read tool.
+        //   2. the Agent's stored data records across every workspace/session
+        //      (transcripts, saved/ archives, teamwork stores, workflow
+        //      transcripts, notices, usage records, logs), read-only. A session
+        //      open in a workspace context is "working": live records are
+        //      refused/skipped, while its saved/ archives remain accessible.
+        // Search/listing reuse the core's rg/find implementations.
+        static constexpr size_t kMmOutputCap = 256 * 1024;
+
+        static void mm_cap_utf8(std::string &s, size_t cap)
+        {
+            if (s.size() <= cap)
+                return;
+            s.resize(cap);
+            while (!s.empty() && ((unsigned char)s.back() & 0xC0) == 0x80)
+                s.pop_back();
+        }
+
+        static std::string mm_str(const nlohmann::json &j, const char *k, std::string def = {})
+        {
+            if (!j.is_object())
+                return def;
+            auto it = j.find(k);
+            if (it == j.end() || it->is_null())
+                return def;
+            if (it->is_string())
+                return it->get<std::string>();
+            if (it->is_number() || it->is_boolean())
+                return it->dump();
+            return def;
+        }
+
+        static long long mm_int_arg(const nlohmann::json &j, const char *k, long long def)
+        {
+            if (!j.is_object())
+                return def;
+            const auto it = j.find(k);
+            if (it == j.end() || it->is_null())
+                return def;
+            if (it->is_number_integer())
+                return it->get<long long>();
+            if (it->is_number_unsigned())
+                return (long long)it->get<unsigned long long>();
+            if (it->is_number_float())
+                return (long long)it->get<double>();
+            if (it->is_string())
+            {
+                const std::string s = cell::text::trim(it->get<std::string>());
+                try
+                {
+                    return std::stoll(s);
+                }
+                catch (...)
+                {
+                    return def;
+                }
+            }
+            return def;
+        }
+
+        static bool mm_bool_arg(const nlohmann::json &j, const char *k, bool def)
+        {
+            if (!j.is_object())
+                return def;
+            const auto it = j.find(k);
+            if (it == j.end() || it->is_null())
+                return def;
+            if (it->is_boolean())
+                return it->get<bool>();
+            if (it->is_number())
+                return it->get<double>() != 0.0;
+            if (it->is_string())
+            {
+                std::string s = cell::text::trim(it->get<std::string>());
+                cell::lower_ascii(s);
+                if (s == "1" || s == "true" || s == "yes" || s == "on")
+                    return true;
+                if (s == "0" || s == "false" || s == "no" || s == "off")
+                    return false;
+            }
+            return def;
+        }
+
+        static std::string mm_json_str(const nlohmann::json &j, const char *k)
+        {
+            if (!j.is_object())
+                return {};
+            const auto it = j.find(k);
+            return (it != j.end() && it->is_string()) ? it->get<std::string>() : std::string();
+        }
+
+        static std::string mm_escape_regex(const std::string &s)
+        {
+            std::string out;
+            out.reserve(s.size() * 2);
+            static constexpr std::string_view special = "\\.^$|?*+()[]{}";
+            for (char ch : s)
+            {
+                if (special.find(ch) != std::string_view::npos)
+                    out.push_back('\\');
+                out.push_back(ch);
+            }
+            return out;
+        }
+
+        static std::string mm_sanitize_title(const std::string &raw)
+        {
+            std::string out;
+            bool last_dash = false;
+            for (unsigned char ch : raw)
+            {
+                if (ch < 0x20 || ch == 0x7f)
+                    continue;
+                const bool bad = ch == '<' || ch == '>' || ch == ':' || ch == '"' || ch == '/' || ch == '\\' ||
+                                 ch == '|' || ch == '?' || ch == '*' || ch == ' ' || ch == '\t';
+                if (bad)
+                {
+                    if (!out.empty() && !last_dash)
+                    {
+                        out.push_back('-');
+                        last_dash = true;
+                    }
+                    continue;
+                }
+                out.push_back((char)ch);
+                last_dash = (ch == '-');
+            }
+            auto trim_edges = [&]()
+            {
+                while (!out.empty() && (out.back() == '-' || out.back() == '.'))
+                    out.pop_back();
+                size_t i = 0;
+                while (i < out.size() && (out[i] == '-' || out[i] == '.'))
+                    i++;
+                if (i)
+                    out.erase(0, i);
+            };
+            trim_edges();
+            if (out.size() > 80)
+            {
+                size_t cut = 80;
+                while (cut > 0 && ((unsigned char)out[cut] & 0xC0) == 0x80)
+                    cut--;
+                out.resize(cut);
+                trim_edges();
+            }
+            if (out.empty())
+                out = "note";
+            return out;
+        }
+
+        static bool mm_under(const std::filesystem::path &root, const std::filesystem::path &p)
+        {
+            const std::string r = cell::normalize_path(root.string());
+            const std::string s = cell::normalize_path(p.string());
+            if (r.empty() || s.size() < r.size())
+                return false;
+            if (s.compare(0, r.size(), r) != 0)
+                return false;
+            return s.size() == r.size() || s[r.size()] == '/';
+        }
+
+        static std::string mm_rel_to(const std::filesystem::path &base, const std::filesystem::path &p)
+        {
+            std::error_code ec;
+            auto rel = std::filesystem::relative(p, base, ec);
+            return ec ? p.filename().generic_string() : rel.generic_string();
+        }
+
+        static std::string mm_utc_epoch(long long epoch)
+        {
+            return epoch > 0 ? cell::utc_datetime((std::time_t)epoch) : std::string("-");
+        }
+
+        static bool mm_read_all(const std::filesystem::path &p, std::string &data)
+        {
+            std::ifstream f(p, std::ios::binary);
+            if (!f)
+                return false;
+            std::string out;
+            char buf[1 << 15];
+            static constexpr size_t kMaxRaw = 64 * 1024 * 1024;
+            while (f && out.size() < kMaxRaw)
+            {
+                const std::streamsize want = (std::streamsize)std::min(sizeof(buf), kMaxRaw - out.size());
+                f.read(buf, want);
+                out.append(buf, (size_t)f.gcount());
+            }
+            data = std::move(out);
+            return true;
+        }
+
+        static bool mm_is_notice_archive_name(const std::string &name)
+        {
+            return name.rfind("notice-", 0) == 0 && name.ends_with(".jsonl");
+        }
+
+        struct mm_note_info
+        {
+            std::string rel;
+            long long size = 0;
+            std::string mtime;
+        };
+
+        // parse the "<rel>  <size> bytes  <UTC datetime>" lines box::find prints
+        static std::vector<mm_note_info> mm_parse_find_lines(const std::string &text)
+        {
+            std::vector<mm_note_info> out;
+            for (std::string_view line : cell::text::lines(text))
+            {
+                const size_t kb = line.rfind(" bytes  ");
+                if (kb == std::string_view::npos)
+                    continue;
+                const size_t time_pos = kb + 8;
+                if (time_pos >= line.size())
+                    continue;
+                std::string_view left = line.substr(0, kb);
+                size_t digit_end = left.size();
+                while (digit_end > 0 &&
+                       (left[digit_end - 1] == ' ' || (left[digit_end - 1] >= '0' && left[digit_end - 1] <= '9')))
+                    digit_end--;
+                const size_t sep = left.rfind("  ", digit_end);
+                if (sep == std::string_view::npos)
+                    continue;
+                mm_note_info info;
+                info.rel = std::string(left.substr(0, sep));
+                const std::string num = std::string(cell::text::trim_view(left.substr(sep + 2)));
+                try
+                {
+                    info.size = std::stoll(num);
+                }
+                catch (...)
+                {
+                    continue;
+                }
+                info.mtime = std::string(cell::text::trim_view(line.substr(time_pos)));
+                out.push_back(std::move(info));
+            }
+            return out;
+        }
+
+        // notes under <cwd>/.cell/mm: file info + relative path only, never body
+        bool mm_note_lines(const std::string &query, long long limit, std::vector<std::string> &lines, bool &more)
+        {
+            lines.clear();
+            more = false;
+            auto dir = cell::exec_cwd() / ".cell" / "mm";
+            std::error_code ec;
+            if (!std::filesystem::is_directory(dir, ec))
+                return true;
+            std::string qlow = query;
+            cell::lower_ascii(qlow);
+            std::set<std::string> content_hits;
+            if (!qlow.empty())
+            {
+                const std::string pat = mm_escape_regex(query);
+                std::string rgout;
+                if (pat.size() <= 200 && cell::box::rg(pat, dir.string(), 500, rgout, true, 0, "md", true))
+                {
+                    for (std::string_view ln : cell::text::lines(rgout))
+                    {
+                        const auto pos = ln.rfind(": ");
+                        if (pos == std::string_view::npos)
+                            continue;
+                        bool digits = pos + 2 < ln.size();
+                        for (size_t i = pos + 2; i < ln.size() && digits; i++)
+                            if (ln[i] < '0' || ln[i] > '9')
+                                digits = false;
+                        if (!digits)
+                            continue;
+                        std::string rel(ln.substr(0, pos));
+                        cell::lower_ascii(rel);
+                        content_hits.insert(std::move(rel));
+                    }
+                }
+            }
+            const long long cap = std::clamp<long long>(limit * 4 + 50, 200, 2000);
+            std::string fout;
+            if (!cell::box::find(dir.string(), "", "*.md", 0.0, 0, (size_t)cap, fout))
+                return false;
+            const auto infos = mm_parse_find_lines(fout);
+            std::vector<std::string> matched;
+            for (const auto &info : infos)
+            {
+                if (!qlow.empty())
+                {
+                    std::string rl = info.rel;
+                    cell::lower_ascii(rl);
+                    if (rl.find(qlow) == std::string::npos && !content_hits.count(rl))
+                        continue;
+                }
+                matched.push_back(std::format(".cell/mm/{}  ({} bytes, {} UTC)", info.rel, info.size, info.mtime));
+            }
+            if ((long long)matched.size() > limit)
+            {
+                matched.resize((size_t)limit);
+                more = true;
+            }
+            lines = std::move(matched);
+            return true;
+        }
+
+        std::set<std::string> mm_working_sessions()
+        {
+            std::set<std::string> ids;
+            std::lock_guard<std::mutex> life(ctx_life_mx);
+            std::lock_guard<std::mutex> lk(ctx_mx);
+            for (auto &[k, c] : ctxs)
+            {
+                std::lock_guard<std::mutex> hlk(c->hmx);
+                ids.insert(c->h.now().id());
+            }
+            return ids;
+        }
+
+        struct mm_matcher
+        {
+            bool literal = true;
+            bool ignore_case = true;
+            bool valid = true;
+            std::string query;
+            std::string qlow;
+            std::regex re;
+
+            mm_matcher(const std::string &q, bool lit, bool ic) : literal(lit), ignore_case(ic), query(q)
+            {
+                if (literal)
+                {
+                    if (ignore_case)
+                    {
+                        qlow = q;
+                        cell::lower_ascii(qlow);
+                    }
+                    return;
+                }
+                try
+                {
+                    auto flags = std::regex::ECMAScript | std::regex::optimize;
+                    if (ignore_case)
+                        flags |= std::regex::icase;
+                    re.assign(q, flags);
+                }
+                catch (const std::regex_error &)
+                {
+                    valid = false;
+                }
+            }
+            size_t find(const std::string &text) const
+            {
+                if (query.empty())
+                    return std::string::npos;
+                if (literal)
+                {
+                    if (!ignore_case)
+                        return text.find(query);
+                    std::string low = text;
+                    cell::lower_ascii(low);
+                    return low.find(qlow);
+                }
+                if (!valid)
+                    return std::string::npos;
+                std::smatch m;
+                try
+                {
+                    if (std::regex_search(text, m, re))
+                        return (size_t)m.position(0);
+                }
+                catch (const std::exception &)
+                {
+                }
+                return std::string::npos;
+            }
+        };
+
+        static std::string mm_snippet(const std::string &text, size_t pos, size_t before = 100, size_t after = 180)
+        {
+            size_t from = pos > before ? pos - before : 0;
+            while (from > 0 && ((unsigned char)text[from] & 0xC0) == 0x80)
+                from--;
+            size_t to = std::min(text.size(), from + before + after);
+            while (to > from && to < text.size() && ((unsigned char)text[to] & 0xC0) == 0x80)
+                to++;
+            std::string out = (from ? "…" : "") + text.substr(from, to - from) + (to < text.size() ? "…" : "");
+            for (char &ch : out)
+                if (ch == '\n' || ch == '\r' || ch == '\t')
+                    ch = ' ';
+            return out;
+        }
+
+        static std::string mm_content_to_text(const nlohmann::json &c)
+        {
+            if (c.is_string())
+                return c.get<std::string>();
+            if (!c.is_array())
+                return {};
+            std::string out;
+            for (const auto &b : c)
+            {
+                if (b.is_string())
+                {
+                    if (!out.empty())
+                        out += '\n';
+                    out += b.get<std::string>();
+                    continue;
+                }
+                if (!b.is_object())
+                    continue;
+                const std::string bt = mm_json_str(b, "type");
+                std::string piece;
+                if (bt == "text")
+                    piece = mm_json_str(b, "text");
+                else if (bt == "thinking" || bt == "reasoning")
+                    piece = mm_json_str(b, bt.c_str());
+                else if (bt == "tool_result")
+                {
+                    auto it = b.find("content");
+                    if (it != b.end())
+                        piece = mm_content_to_text(*it);
+                }
+                else
+                    piece = mm_json_str(b, "text");
+                if (!piece.empty())
+                {
+                    if (!out.empty())
+                        out += '\n';
+                    out += piece;
+                }
+            }
+            return out;
+        }
+
+        static std::vector<std::pair<std::string, std::string>> mm_message_fields(const nlohmann::json &j)
+        {
+            std::vector<std::pair<std::string, std::string>> fields;
+            const std::string role = mm_json_str(j, "role");
+            auto push = [&](std::string label, std::string body)
+            {
+                if (!body.empty())
+                    fields.emplace_back(std::move(label), std::move(body));
+            };
+            if (role == "user" && j.contains("notice") && j["notice"].is_object())
+            {
+                const auto &n = j["notice"];
+                std::string body = mm_json_str(n, "body");
+                if (body.empty())
+                    body = mm_content_to_text(j.value("content", nlohmann::json()));
+                push("notice", std::move(body));
+                return fields;
+            }
+            for (const char *k : {"reasoning_content", "reasoning", "thinking"})
+            {
+                auto it = j.find(k);
+                if (it != j.end() && it->is_string())
+                    push("CoT", it->get<std::string>());
+            }
+            auto content = j.find("content");
+            if (content != j.end() && content->is_string())
+                push(role == "tool" ? "toolcall-result" : (role.empty() ? "content" : role), content->get<std::string>());
+            else if (content != j.end() && content->is_array())
+            {
+                for (const auto &b : *content)
+                {
+                    if (b.is_string())
+                    {
+                        push(role.empty() ? "content" : role, b.get<std::string>());
+                        continue;
+                    }
+                    if (!b.is_object())
+                        continue;
+                    const std::string bt = mm_json_str(b, "type");
+                    if (bt == "thinking" || bt == "reasoning")
+                        push("CoT", mm_json_str(b, bt.c_str()));
+                    else if (bt == "text")
+                        push(role == "assistant" ? "assistant" : (role.empty() ? "text" : role), mm_json_str(b, "text"));
+                    else if (bt == "tool_use")
+                    {
+                        const std::string name = mm_json_str(b, "name");
+                        std::string args;
+                        auto in = b.find("input");
+                        if (in != b.end())
+                            args = in->is_string() ? in->get<std::string>() : in->dump();
+                        push("toolcall " + (name.empty() ? std::string("tool") : name), std::move(args));
+                    }
+                    else if (bt == "tool_result")
+                    {
+                        std::string body;
+                        auto bc = b.find("content");
+                        if (bc != b.end())
+                            body = mm_content_to_text(*bc);
+                        push("toolcall-result", std::move(body));
+                    }
+                    else if (bt == "image" || bt == "image_url")
+                        push("image", "[image]");
+                }
+            }
+            auto tc = j.find("tool_calls");
+            if (tc != j.end() && tc->is_array())
+            {
+                for (const auto &call : *tc)
+                {
+                    if (!call.is_object())
+                        continue;
+                    std::string name = "tool", args;
+                    if (call.contains("function") && call["function"].is_object())
+                    {
+                        name = mm_json_str(call["function"], "name");
+                        if (name.empty())
+                            name = "tool";
+                        auto it = call["function"].find("arguments");
+                        if (it != call["function"].end())
+                            args = it->is_string() ? it->get<std::string>() : it->dump();
+                    }
+                    else
+                    {
+                        name = mm_json_str(call, "name");
+                        if (name.empty())
+                            name = "tool";
+                        auto in = call.find("input");
+                        if (in != call.end())
+                            args = in->is_string() ? in->get<std::string>() : in->dump();
+                    }
+                    push("toolcall " + name, std::move(args));
+                }
+            }
+            return fields;
+        }
+
+        static void mm_append_message(std::string &out, size_t idx, const nlohmann::json &m)
+        {
+            if (!m.is_object())
+                return;
+            std::string role = mm_json_str(m, "role");
+            if (role.empty())
+                role = "unknown";
+            out += std::format("\n=== #{} {} ===\n", idx + 1, role);
+            auto add_labeled = [&](const std::string &label, const std::string &body)
+            {
+                if (body.empty())
+                    return;
+                out += std::format("[{}]\n", label);
+                out += body;
+                if (out.empty() || out.back() != '\n')
+                    out += '\n';
+            };
+            if (role == "user" && m.contains("notice") && m["notice"].is_object())
+            {
+                const auto &n = m["notice"];
+                out += std::format("[notice] from={} topic={}\n", mm_json_str(n, "from"), mm_json_str(n, "topic"));
+                std::string body = mm_json_str(n, "body");
+                if (body.empty())
+                    body = mm_content_to_text(m.value("content", nlohmann::json()));
+                add_labeled("notice-body", body);
+                return;
+            }
+            for (const char *k : {"reasoning_content", "reasoning", "thinking"})
+            {
+                auto it = m.find(k);
+                if (it != m.end() && it->is_string())
+                    add_labeled("CoT", it->get<std::string>());
+            }
+            auto c = m.find("content");
+            if (c != m.end() && c->is_string())
+            {
+                const std::string label = role == "assistant" ? "assistant"
+                                        : role == "user"      ? "user"
+                                        : role == "system"    ? "system"
+                                        : role == "tool"      ? "toolcall-result"
+                                                              : "content";
+                add_labeled(label, c->get<std::string>());
+            }
+            else if (c != m.end() && c->is_array())
+            {
+                for (const auto &b : *c)
+                {
+                    if (b.is_string())
+                    {
+                        add_labeled(role, b.get<std::string>());
+                        continue;
+                    }
+                    if (!b.is_object())
+                        continue;
+                    const std::string bt = mm_json_str(b, "type");
+                    if (bt == "thinking" || bt == "reasoning")
+                        add_labeled("CoT", mm_json_str(b, bt.c_str()));
+                    else if (bt == "text")
+                    {
+                        const std::string label = role == "assistant" ? "assistant"
+                                                : role == "user"      ? "user"
+                                                : role == "system"    ? "system"
+                                                                      : "text";
+                        add_labeled(label, mm_json_str(b, "text"));
+                    }
+                    else if (bt == "tool_use")
+                    {
+                        std::string name = mm_json_str(b, "name");
+                        if (name.empty())
+                            name = "tool";
+                        std::string args;
+                        auto in = b.find("input");
+                        if (in != b.end())
+                            args = in->is_string() ? in->get<std::string>() : in->dump();
+                        out += std::format("[toolcall {}]\n", name);
+                        out += args;
+                        if (out.empty() || out.back() != '\n')
+                            out += '\n';
+                    }
+                    else if (bt == "tool_result")
+                    {
+                        std::string body;
+                        auto bc = b.find("content");
+                        if (bc != b.end())
+                            body = mm_content_to_text(*bc);
+                        add_labeled("toolcall-result", body);
+                    }
+                    else if (bt == "image" || bt == "image_url")
+                        add_labeled("image", "[image]");
+                    else
+                        add_labeled(bt.empty() ? "block" : bt, b.dump());
+                }
+            }
+            else if (c != m.end() && !c->is_null())
+                add_labeled("content", c->dump());
+            auto tc = m.find("tool_calls");
+            if (tc != m.end() && tc->is_array())
+            {
+                for (const auto &call : *tc)
+                {
+                    if (!call.is_object())
+                        continue;
+                    std::string name = "tool", args;
+                    if (call.contains("function") && call["function"].is_object())
+                    {
+                        name = mm_json_str(call["function"], "name");
+                        if (name.empty())
+                            name = "tool";
+                        auto it = call["function"].find("arguments");
+                        if (it != call["function"].end())
+                            args = it->is_string() ? it->get<std::string>() : it->dump();
+                    }
+                    else
+                    {
+                        name = mm_json_str(call, "name");
+                        if (name.empty())
+                            name = "tool";
+                        auto in = call.find("input");
+                        if (in != call.end())
+                            args = in->is_string() ? in->get<std::string>() : in->dump();
+                    }
+                    out += std::format("[toolcall {}]\n", name);
+                    out += args;
+                    if (out.empty() || out.back() != '\n')
+                        out += '\n';
+                }
+            }
+        }
+
+        static void mm_format_messages(const nlohmann::json &messages, long long offset, long long limit,
+                                       std::string &text, size_t &total, size_t &shown, bool &truncated, size_t &next_offset)
+        {
+            total = messages.is_array() ? messages.size() : 0;
+            const size_t start = offset > 0 ? std::min<size_t>((size_t)offset, total) : 0;
+            const size_t end = limit > 0 ? std::min(total, start + (size_t)limit) : total;
+            shown = 0;
+            truncated = false;
+            next_offset = start;
+            for (size_t i = start; i < end; i++)
+            {
+                std::string piece;
+                mm_append_message(piece, i, messages[i]);
+                if (text.size() + piece.size() > kMmOutputCap)
+                {
+                    if (shown == 0 && text.size() < kMmOutputCap)
+                    {
+                        const size_t room = kMmOutputCap - text.size();
+                        piece.resize(std::min(piece.size(), room));
+                        mm_cap_utf8(piece, room);
+                        text += piece;
+                        shown++;
+                        next_offset = i + 1;
+                    }
+                    truncated = true;
+                    break;
+                }
+                text += piece;
+                shown++;
+                next_offset = i + 1;
+            }
+        }
+
+        static void mm_format_notices_text(const std::string &body, long long offset, long long limit,
+                                           std::string &text, size_t &total, size_t &shown, bool &truncated)
+        {
+            std::vector<nlohmann::json> rows;
+            for (std::string_view line : cell::text::lines(body))
+            {
+                auto j = nlohmann::json::parse(line, nullptr, false);
+                if (!j.is_discarded() && j.is_object())
+                    rows.push_back(std::move(j));
+            }
+            total = rows.size();
+            const size_t start = offset > 0 ? std::min<size_t>((size_t)offset, total) : 0;
+            const size_t end = limit > 0 ? std::min(total, start + (size_t)limit) : total;
+            shown = 0;
+            truncated = false;
+            for (size_t i = start; i < end; i++)
+            {
+                const auto &r = rows[i];
+                const long long created = r.contains("created_at") && r["created_at"].is_number()
+                                              ? r["created_at"].get<long long>()
+                                              : 0LL;
+                std::string piece = std::format("\n=== notice #{} ===\nid: {}\nfrom: {}\ntopic: {}\nstate: {}\ncreated_at: {}\n[body]\n{}\n",
+                                                i + 1, mm_json_str(r, "id"), mm_json_str(r, "from"),
+                                                mm_json_str(r, "topic"), mm_json_str(r, "state"),
+                                                mm_utc_epoch(created), mm_json_str(r, "body"));
+                if (text.size() + piece.size() > kMmOutputCap)
+                {
+                    if (shown == 0 && text.size() < kMmOutputCap)
+                    {
+                        const size_t room = kMmOutputCap - text.size();
+                        piece.resize(std::min(piece.size(), room));
+                        mm_cap_utf8(piece, room);
+                        text += piece;
+                        shown++;
+                    }
+                    truncated = true;
+                    break;
+                }
+                text += piece;
+                shown++;
+            }
+        }
+
+        bool mm_remember_op(const nlohmann::json &j, cell::ToolOutput &out)
+        {
+            const std::string title = cell::text::trim(mm_str(j, "title"));
+            std::string content = mm_str(j, "content");
+            if (content.empty())
+                content = mm_str(j, "text");
+            if (title.empty())
+            {
+                out.text = "remember requires a non-empty 'title'";
+                return false;
+            }
+            if (cell::text::trim(content).empty())
+            {
+                out.text = "remember requires non-empty 'content'";
+                return false;
+            }
+            const auto cwd = cell::exec_cwd();
+            const auto dir = cwd / ".cell" / "mm";
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            if (ec || !std::filesystem::is_directory(dir, ec))
+            {
+                out.text = "cannot create memory directory: " + dir.string();
+                return false;
+            }
+            const std::string base = cell::utc_stamp() + "-" + mm_sanitize_title(title);
+            std::filesystem::path target = dir / (base + ".md");
+            for (int n = 2; std::filesystem::exists(target, ec); n++)
+                target = dir / std::format("{}-{}.md", base, n);
+            {
+                std::ofstream f(target, std::ios::binary | std::ios::trunc);
+                if (!f)
+                {
+                    out.text = "cannot write memory note: " + target.string();
+                    return false;
+                }
+                f.write(content.data(), (std::streamsize)content.size());
+                if (!content.empty() && content.back() != '\n')
+                    f.put('\n');
+                f.close();
+                if (!f)
+                {
+                    out.text = "failed writing memory note: " + target.string();
+                    return false;
+                }
+            }
+            out.text = std::format("saved workspace memory note: {}\n", ".cell/mm/" + target.filename().generic_string());
+            return true;
+        }
+
+        bool mm_notes_op(const nlohmann::json &j, cell::ToolOutput &out)
+        {
+            std::string query = cell::text::trim(mm_str(j, "query"));
+            if (query.empty())
+                query = cell::text::trim(mm_str(j, "q"));
+            const long long limit = std::clamp<long long>(mm_int_arg(j, "limit", mm_int_arg(j, "max_results", 100)), 1, 500);
+            std::vector<std::string> lines;
+            bool more = false;
+            if (!mm_note_lines(query, limit, lines, more))
+            {
+                out.text = "failed to inspect .cell/mm/";
+                return false;
+            }
+            if (lines.empty())
+            {
+                out.text = query.empty() ? "no workspace memory notes under .cell/mm/ yet"
+                                         : "no workspace memory note matches \"" + query + "\"";
+                return true;
+            }
+            std::string text = std::format("{} workspace memory note(s) under .cell/mm/ (file info/path only; read content with the read tool):\n",
+                                           lines.size());
+            for (const auto &l : lines)
+                text += "  " + l + "\n";
+            if (more)
+                text += "... (more matches; raise limit)\n";
+            out.text = std::move(text);
+            return true;
+        }
+
+        bool mm_sessions_op(const nlohmann::json &j, cell::ToolOutput &out)
+        {
+            const auto working = mm_working_sessions();
+            const long long limit = std::clamp<long long>(mm_int_arg(j, "limit", 100), 1, 500);
+            std::string query = cell::text::trim(mm_str(j, "query"));
+            if (query.empty())
+                query = cell::text::trim(mm_str(j, "q"));
+            std::string qlow = query;
+            cell::lower_ascii(qlow);
+            struct row
+            {
+                std::string id, ws, cwd, title;
+                long long mtime = 0;
+                size_t msgs = 0, archives = 0, jobs = 0;
+                bool working = false;
+            };
+            std::vector<row> rows;
+            std::error_code ec;
+            const std::filesystem::path base = cell::root / "sessions";
+            if (std::filesystem::is_directory(base, ec))
+            {
+                for (auto &g : std::filesystem::directory_iterator(base, ec))
+                {
+                    if (ec)
+                        break;
+                    std::error_code gec;
+                    if (!g.is_directory(gec))
+                        continue;
+                    const std::string ws = g.path().filename().string();
+                    const std::string cwd = cell::cwd_for_key(ws);
+                    for (auto &s : std::filesystem::directory_iterator(g.path(), ec))
+                    {
+                        if (ec)
+                            break;
+                        std::error_code sec;
+                        if (!s.is_directory(sec))
+                            continue;
+                        const std::string sid = s.path().filename().string();
+                        if (!cell::is_valid_session_id(sid))
+                            continue;
+                        row r;
+                        r.id = sid;
+                        r.ws = ws;
+                        r.cwd = cwd;
+                        r.working = working.count(sid) > 0;
+                        std::error_code tec;
+                        const auto tf = s.path() / "messages.jsonl";
+                        if (std::filesystem::exists(tf, tec))
+                        {
+                            r.msgs = cached_lines(tf);
+                            r.title = cached_title(tf);
+                            const auto ft = std::filesystem::last_write_time(tf, tec);
+                            if (!tec)
+                                r.mtime = (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                                              std::chrono::file_clock::to_sys(ft).time_since_epoch())
+                                              .count();
+                        }
+                        if (r.mtime == 0)
+                        {
+                            const auto ft = std::filesystem::last_write_time(s.path(), tec);
+                            if (!tec)
+                                r.mtime = (long long)std::chrono::duration_cast<std::chrono::seconds>(
+                                              std::chrono::file_clock::to_sys(ft).time_since_epoch())
+                                              .count();
+                        }
+                        nlohmann::json arcs = nlohmann::json::array();
+                        read_session_archives(sid, arcs);
+                        r.archives = arcs.size();
+                        const auto twf = s.path() / "teamworks.json";
+                        if (std::filesystem::is_regular_file(twf, tec) && std::filesystem::file_size(twf, tec) < 4u * 1024 * 1024)
+                        {
+                            std::ifstream jf(twf, std::ios::binary);
+                            auto jj = nlohmann::json::parse(jf, nullptr, false);
+                            if (jj.is_object() && jj.contains("jobs") && jj["jobs"].is_object())
+                                r.jobs = jj["jobs"].size();
+                        }
+                        if (!qlow.empty())
+                        {
+                            std::string hay = sid + " " + ws + " " + cwd + " " + r.title;
+                            cell::lower_ascii(hay);
+                            if (hay.find(qlow) == std::string::npos)
+                                continue;
+                        }
+                        rows.push_back(std::move(r));
+                    }
+                }
+            }
+            std::sort(rows.begin(), rows.end(), [](const row &a, const row &b)
+                      { return a.mtime != b.mtime ? a.mtime > b.mtime : a.id < b.id; });
+            const bool truncated = rows.size() > (size_t)limit;
+            if (truncated)
+                rows.resize((size_t)limit);
+            if (rows.empty())
+            {
+                out.text = query.empty() ? "no stored sessions found" : "no session matches \"" + query + "\"";
+                return true;
+            }
+            std::string text = std::format("{} session(s){}; read with operation=read session=<id> [archive=<name>|file=<rel>]:\n",
+                                           rows.size(), truncated ? " (truncated; raise limit)" : "");
+            for (const auto &r : rows)
+            {
+                text += std::format("- {}  ws={}  {}  msgs={} archives={} jobs={}  mtime={}{}{}\n",
+                                    r.id, r.ws,
+                                    r.working ? "[working: live records locked]" : "[stored]",
+                                    r.msgs, r.archives, r.jobs, mm_utc_epoch(r.mtime),
+                                    r.cwd.empty() ? "" : "  cwd=" + r.cwd,
+                                    r.title.empty() ? "" : "  title=\"" + r.title + "\"");
+            }
+            out.text = std::move(text);
+            return true;
+        }
+
+        bool mm_archives_op(const nlohmann::json &j, const cell::tools::runtime &rt, cell::ToolOutput &out)
+        {
+            const std::string handle = cell::text::trim(mm_str(j, "session"));
+            const std::string cur = rt.session_id ? rt.session_id() : "";
+            auto tgt = cell::notice::resolve_session(handle, cur);
+            if (tgt.state == cell::notice::target_state::ambiguous || tgt.state == cell::notice::target_state::none)
+            {
+                out.text = tgt.error;
+                return false;
+            }
+            const std::string id = tgt.id;
+            if (id.empty())
+            {
+                out.text = "session is required (no current session)";
+                return false;
+            }
+            if (!cell::is_valid_session_id(id))
+            {
+                out.text = "invalid session id";
+                return false;
+            }
+            std::error_code ec;
+            if (!std::filesystem::is_directory(cell::session_dir(id), ec))
+            {
+                out.text = "session not found: " + id;
+                return false;
+            }
+            nlohmann::json arcs = nlohmann::json::array();
+            read_session_archives(id, arcs);
+            const auto working = mm_working_sessions();
+            if (arcs.empty())
+            {
+                out.text = std::format("session {} has no saved archives", id);
+                return true;
+            }
+            std::string text = std::format("session {} saved archive(s){}:\n", id,
+                                           working.count(id) ? " (session is working; archives remain readable)" : "");
+            for (const auto &a : arcs)
+            {
+                const long long mt = a.contains("mtime") && a["mtime"].is_number() ? a["mtime"].get<long long>() : 0LL;
+                const long long msgs = a.contains("msgs") && a["msgs"].is_number() ? a["msgs"].get<long long>() : 0LL;
+                text += std::format("- {}  msgs={}  mtime={}\n", mm_json_str(a, "name"), msgs, mm_utc_epoch(mt));
+            }
+            text += std::format("Read one with operation=read session={} archive=<name>\n", id);
+            out.text = std::move(text);
+            return true;
+        }
+
+        bool mm_search_op(const nlohmann::json &j, cell::ToolOutput &out)
+        {
+            std::string query = cell::text::trim(mm_str(j, "query"));
+            if (query.empty())
+                query = cell::text::trim(mm_str(j, "q"));
+            if (query.empty())
+                query = cell::text::trim(mm_str(j, "pattern"));
+            if (query.empty())
+            {
+                out.text = "search requires 'query'";
+                return false;
+            }
+            if (query.size() > 190)
+                mm_cap_utf8(query, 190);
+            const bool regex_mode = mm_bool_arg(j, "regex", false);
+            const bool ignore_case = mm_bool_arg(j, "ignore_case", true);
+            const long long max_results = std::clamp<long long>(mm_int_arg(j, "max_results", 100), 1, 500);
+            const std::string file_type = mm_str(j, "file_type");
+            const std::string pattern = regex_mode ? query : mm_escape_regex(query);
+            mm_matcher matcher(query, !regex_mode, ignore_case);
+            if (!matcher.valid)
+            {
+                out.text = "invalid regex pattern: " + query;
+                return false;
+            }
+            const auto working = mm_working_sessions();
+            std::string text = std::format("Search \"{}\" across Agent data records (read-only, {}):\n", query,
+                                           regex_mode ? "regex" : "literal");
+            if (!working.empty())
+                text += std::format("Working sessions locked for live records ({}); their saved/ archives remain searchable.\n",
+                                    working.size());
+            long long hits = 0;
+            bool truncated = false;
+            bool stopped = false;
+            std::string last_section;
+            auto emit = [&](const std::string &section, const std::string &line_text) -> bool
+            {
+                if (hits >= max_results)
+                {
+                    truncated = true;
+                    stopped = true;
+                    return false;
+                }
+                if (section != last_section)
+                {
+                    text += "\n=== " + section + " ===\n";
+                    last_section = section;
+                }
+                text += line_text;
+                if (text.empty() || text.back() != '\n')
+                    text += '\n';
+                hits++;
+                if (text.size() > kMmOutputCap)
+                {
+                    truncated = true;
+                    stopped = true;
+                    return false;
+                }
+                return true;
+            };
+
+            struct search_root
+            {
+                std::filesystem::path dir;
+                std::string label;
+            };
+            std::vector<search_root> roots;
+            std::error_code ec;
+            const std::filesystem::path sessions_root = cell::root / "sessions";
+            if (std::filesystem::is_directory(sessions_root, ec))
+            {
+                for (auto &g : std::filesystem::directory_iterator(sessions_root, ec))
+                {
+                    if (ec)
+                        break;
+                    std::error_code gec;
+                    if (!g.is_directory(gec))
+                        continue;
+                    for (auto &s : std::filesystem::directory_iterator(g.path(), ec))
+                    {
+                        if (ec)
+                            break;
+                        std::error_code sec;
+                        if (!s.is_directory(sec))
+                            continue;
+                        const std::string sid = s.path().filename().string();
+                        if (!cell::is_valid_session_id(sid))
+                            continue;
+                        if (working.count(sid))
+                        {
+                            const auto saved = s.path() / "saved";
+                            std::error_code dec;
+                            if (std::filesystem::is_directory(saved, dec))
+                                roots.push_back({saved, sid + "/saved"});
+                        }
+                        else
+                            roots.push_back({s.path(), sid});
+                    }
+                }
+            }
+            if (std::filesystem::is_directory(cell::root / "logs", ec))
+                roots.push_back({cell::root / "logs", "logs"});
+
+            for (const auto &root : roots)
+            {
+                if (stopped || hits >= max_results)
+                {
+                    if (hits >= max_results)
+                        truncated = true;
+                    break;
+                }
+                std::string rgout;
+                if (!cell::box::rg(pattern, root.dir.string(), (size_t)(max_results - hits), rgout, ignore_case, 0, file_type, false))
+                {
+                    out.text = rgout.empty() ? "search failed" : rgout;
+                    return false;
+                }
+                std::string rel;
+                std::istringstream iss(rgout);
+                std::string line;
+                while (std::getline(iss, line))
+                {
+                    if (!line.empty() && line.back() == '\r')
+                        line.pop_back();
+                    if (line.size() > 8 && line.compare(0, 4, "=== ") == 0 &&
+                        line.compare(line.size() - 4, 4, " ===") == 0)
+                    {
+                        rel = line.substr(4, line.size() - 8);
+                        continue;
+                    }
+                    if (rel.empty())
+                        continue;
+                    const auto colon = line.find(": ");
+                    if (colon == std::string::npos || colon == 0)
+                        continue;
+                    bool digits = true;
+                    for (size_t k = 0; k < colon; k++)
+                        if (line[k] < '0' || line[k] > '9')
+                        {
+                            digits = false;
+                            break;
+                        }
+                    if (!digits)
+                        continue;
+                    long long lineno = 0;
+                    try
+                    {
+                        lineno = std::stoll(line.substr(0, colon));
+                    }
+                    catch (...)
+                    {
+                        continue;
+                    }
+                    const std::string content = line.substr(colon + 2);
+                    const std::string section = root.label + "/" + rel;
+                    const std::string base = std::filesystem::path(rel).filename().string();
+                    const bool notice_log = mm_is_notice_archive_name(base);
+                    const bool msg_log = (base == "messages.jsonl") ||
+                                         (!notice_log && base.rfind("msg-", 0) == 0 && base.ends_with(".jsonl"));
+                    bool emitted = false;
+                    if (msg_log)
+                    {
+                        auto jm = nlohmann::json::parse(content, nullptr, false);
+                        if (jm.is_object())
+                        {
+                            for (const auto &[label, body] : mm_message_fields(jm))
+                            {
+                                const size_t pos = matcher.find(body);
+                                if (pos == std::string::npos)
+                                    continue;
+                                if (!emit(section, std::format("  L{}: [{}] {}", lineno, label, mm_snippet(body, pos))))
+                                {
+                                    emitted = true;
+                                    break;
+                                }
+                                emitted = true;
+                            }
+                        }
+                    }
+                    else if (notice_log)
+                    {
+                        auto jn = nlohmann::json::parse(content, nullptr, false);
+                        if (jn.is_object())
+                        {
+                            const std::string body = mm_json_str(jn, "body");
+                            const size_t pos = matcher.find(body);
+                            if (pos != std::string::npos)
+                            {
+                                emit(section, std::format("  L{}: [notice from={} topic={}] {}", lineno,
+                                                          mm_json_str(jn, "from"), mm_json_str(jn, "topic"),
+                                                          mm_snippet(body, pos)));
+                                emitted = true;
+                            }
+                        }
+                    }
+                    if (!emitted)
+                    {
+                        const size_t pos = matcher.find(content);
+                        if (pos != std::string::npos)
+                        {
+                            std::string kind = "record";
+                            if (rel.find("teamworks.json") != std::string::npos)
+                                kind = "teamwork";
+                            else if (rel.rfind("notices/", 0) == 0)
+                                kind = "notice";
+                            else if (base.rfind("tw-", 0) == 0)
+                                kind = "workflow";
+                            emit(section, std::format("  L{}: [{}] {}", lineno, kind, mm_snippet(content, pos)));
+                        }
+                    }
+                    if (stopped || hits >= max_results)
+                    {
+                        if (hits >= max_results)
+                            truncated = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!stopped)
+            {
+                const auto uf = cell::root / "usages.json";
+                std::string ubody;
+                if (std::filesystem::is_regular_file(uf, ec) && mm_read_all(uf, ubody))
+                {
+                    long long ln = 0;
+                    for (std::string_view line : cell::text::lines(ubody))
+                    {
+                        ln++;
+                        const std::string s(line);
+                        const size_t pos = matcher.find(s);
+                        if (pos == std::string::npos)
+                            continue;
+                        if (!emit("usages.json", std::format("  L{}: [usage] {}", ln, mm_snippet(s, pos))))
+                        {
+                            stopped = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            std::vector<std::string> note_matches;
+            bool notes_more = false;
+            mm_note_lines(query, 20, note_matches, notes_more);
+            if (!note_matches.empty())
+            {
+                text += "\n=== workspace memory notes (metadata only — use the read tool) ===\n";
+                for (const auto &l : note_matches)
+                    text += "  " + l + "\n";
+                if (notes_more)
+                    text += "  ... (more notes match)\n";
+            }
+            if (hits == 0 && note_matches.empty())
+                text += "\nNo matches.\n";
+            else
+            {
+                text += std::format("\n{} hit(s) across Agent data records{}{}\n", hits,
+                                    truncated ? " (truncated; raise max_results or narrow the query)" : "",
+                                    note_matches.empty() ? "" : std::format(", {} memory note(s)", note_matches.size()));
+                if (hits > 0)
+                    text += "Read full details (CoT, toolcall args/results, etc.) with operation=read session=<id> [archive=<name>|file=<rel>].\n";
+            }
+            if (text.size() > kMmOutputCap + 8192)
+            {
+                mm_cap_utf8(text, kMmOutputCap + 8192);
+                text += "\n... (output capped)\n";
+            }
+            out.text = std::move(text);
+            return true;
+        }
+
+        bool mm_read_op(const nlohmann::json &j, const cell::tools::runtime &rt, cell::ToolOutput &out)
+        {
+            const std::string handle = cell::text::trim(mm_str(j, "session"));
+            const std::string cur = rt.session_id ? rt.session_id() : "";
+            auto tgt = cell::notice::resolve_session(handle, cur);
+            if (tgt.state == cell::notice::target_state::ambiguous || tgt.state == cell::notice::target_state::none)
+            {
+                out.text = tgt.error;
+                return false;
+            }
+            const std::string id = tgt.id;
+            if (id.empty())
+            {
+                out.text = "session is required";
+                return false;
+            }
+            if (!cell::is_valid_session_id(id))
+            {
+                out.text = "invalid session id";
+                return false;
+            }
+            const auto sdir = cell::session_dir(id);
+            std::error_code ec;
+            if (!std::filesystem::is_directory(sdir, ec))
+            {
+                out.text = "session not found: " + id;
+                return false;
+            }
+            const auto working_set = mm_working_sessions();
+            const bool working = working_set.count(id) > 0;
+            const long long offset = std::max<long long>(0, mm_int_arg(j, "offset", 0));
+            const long long limit = std::max<long long>(0, mm_int_arg(j, "limit", 0));
+            const std::string archive = cell::text::trim(mm_str(j, "archive"));
+            const std::string file = cell::text::trim(mm_str(j, "file"));
+            if (!archive.empty() && !file.empty())
+            {
+                out.text = "use either archive or file, not both";
+                return false;
+            }
+            std::filesystem::path target;
+            std::string display;
+            bool is_message_log = false, is_notice_log = false;
+            if (!archive.empty())
+            {
+                std::string err;
+                if (!cell::chat::resolve_saved(sdir / "saved", archive, target, err))
+                {
+                    out.text = err;
+                    return false;
+                }
+                display = mm_rel_to(sdir, target);
+                const std::string base = target.filename().string();
+                is_notice_log = mm_is_notice_archive_name(base);
+                is_message_log = !is_notice_log && base.rfind("msg-", 0) == 0 && base.ends_with(".jsonl");
+            }
+            else if (!file.empty())
+            {
+                std::string rel = file;
+                std::replace(rel.begin(), rel.end(), '\\', '/');
+                bool bad = rel.empty() || rel.front() == '/' || (rel.size() >= 2 && rel[1] == ':');
+                for (size_t st = 0; !bad && st <= rel.size();)
+                {
+                    const size_t en = rel.find('/', st);
+                    const size_t stop = en == std::string::npos ? rel.size() : en;
+                    if (stop - st == 2 && rel.compare(st, 2, "..") == 0)
+                    {
+                        bad = true;
+                        break;
+                    }
+                    if (en == std::string::npos)
+                        break;
+                    st = en + 1;
+                }
+                if (!bad)
+                {
+                    target = sdir / std::filesystem::path(rel);
+                    if (!mm_under(sdir, target))
+                        bad = true;
+                }
+                if (bad)
+                {
+                    out.text = "invalid record file path: " + file;
+                    return false;
+                }
+                if (working && !mm_under(sdir / "saved", target))
+                {
+                    out.text = std::format("session {} is currently working (live); its live records are locked — read its saved archives instead (operation=archives session={})", id, id);
+                    return false;
+                }
+                if (!std::filesystem::is_regular_file(target, ec))
+                {
+                    out.text = "record file not found: " + rel;
+                    return false;
+                }
+                display = rel;
+                const std::string base = target.filename().string();
+                is_notice_log = mm_is_notice_archive_name(base);
+                is_message_log = (base == "messages.jsonl") ||
+                                 (!is_notice_log && base.rfind("msg-", 0) == 0 && base.ends_with(".jsonl"));
+            }
+            else
+            {
+                if (working)
+                {
+                    out.text = std::format("session {} is currently working (live); its live transcript is locked — use operation=archives session={} and read a saved archive with operation=read session={} archive=<name>", id, id, id);
+                    return false;
+                }
+                target = sdir / "messages.jsonl";
+                display = "messages.jsonl";
+                if (!std::filesystem::is_regular_file(target, ec))
+                {
+                    nlohmann::json arcs = nlohmann::json::array();
+                    read_session_archives(id, arcs);
+                    out.text = std::format("session {} has no messages.jsonl yet (saved archives: {})", id, arcs.size());
+                    return true;
+                }
+                is_message_log = true;
+            }
+            std::string raw;
+            if (!mm_read_all(target, raw))
+            {
+                out.text = "cannot read " + target.string();
+                return false;
+            }
+            std::string text = std::format("=== session {} ===\nfile: {}\nstatus: {}\n", id, display,
+                                           working ? "working (live records locked; saved archive access)"
+                                                   : "stored (read-only)");
+            if (is_message_log)
+            {
+                auto messages = cell::chat::parse_messages_jsonl(raw);
+                size_t total = 0, shown = 0, next = 0;
+                bool truncated = false;
+                text += std::format("messages: {}\n", messages.size());
+                mm_format_messages(messages, offset, limit, text, total, shown, truncated, next);
+                text += std::format("\n[shown {}/{} message(s); next_offset={}{}]\n", shown, total, next,
+                                    truncated ? "; output truncated" : "");
+            }
+            else if (is_notice_log)
+            {
+                size_t total = 0, shown = 0;
+                bool truncated = false;
+                mm_format_notices_text(raw, offset, limit, text, total, shown, truncated);
+                text += std::format("\n[shown {}/{} notice(s){}]\n", shown, total, truncated ? "; output truncated" : "");
+            }
+            else
+            {
+                text += "\n";
+                text += raw;
+                if (text.size() > kMmOutputCap)
+                {
+                    mm_cap_utf8(text, kMmOutputCap);
+                    text += "\n... (truncated at 256 KiB)\n";
+                }
+            }
+            out.text = std::move(text);
+            return true;
+        }
+
+        std::vector<cell::tools::host_tool> mm_host_tools()
+        {
+            cell::tools::host_tool t;
+            t.name = "mm";
+            t.description =
+                "Workspace memory notes and read-only access to the Agent system's stored data records.\n"
+                "Two spaces:\n"
+                "  1) Workspace memory: notes live at <cwd>/.cell/mm/<UTC time>-<Title>.md. 'remember' writes one; "
+                "'notes' lists/searches them (optional query matches file name or content) but returns ONLY file info and "
+                "relative paths, never note bodies — read a returned .cell/mm/... path with the read tool.\n"
+                "  2) Agent data records (read-only, never modified): every stored session across all workspaces — "
+                "messages.jsonl transcripts, saved/ compaction archives, teamwork stores, workflow transcripts and notices — "
+                "plus usage records and logs. 'search' finds matches (including user/assistant text, CoT/reasoning and "
+                "toolcall arguments/results) and 'read' returns the full detailed records. A session that is currently "
+                "working (live in an open workspace) is locked for live access: its live records are refused/skipped, "
+                "while its saved/ archives remain readable and searchable.\n"
+                "Operations:\n"
+                "  remember — create a workspace memory note (requires title and content).\n"
+                "  notes — list/search workspace memory notes; file info and paths only.\n"
+                "  sessions — list stored sessions with id/workspace/cwd/msgs/archives/jobs/working state.\n"
+                "  archives — list saved/*.jsonl archives of one session (session defaults to the current session).\n"
+                "  search — search Agent data records (query required; literal by default, regex=true for ECMAScript regex; "
+                "ignore_case defaults true; max_results defaults 100, capped at 500).\n"
+                "  read — read full detail of a session/archive/record file (session defaults to the current session; "
+                "archive=<name or unique substring> selects a saved archive; file=<relative path inside the session folder> "
+                "reads any record file; offset/limit paginate messages). Working sessions refuse live records but allow "
+                "their saved archives.";
+            t.properties = {
+                {"operation", {{"type", "string"}, {"description", "remember | notes | sessions | archives | search | read"}}},
+                {"title", {{"type", "string"}, {"description", "remember: note title (used in the file name after the UTC timestamp)"}}},
+                {"content", {{"type", "string"}, {"description", "remember: note markdown body"}}},
+                {"query", {{"type", "string"}, {"description", "notes/search/sessions: query text (notes: filename or content match; search: literal text unless regex=true; sessions: optional filter)"}}},
+                {"regex", {{"type", "boolean"}, {"description", "search: treat query as an ECMAScript regex (default false = literal)"}}},
+                {"ignore_case", {{"type", "boolean"}, {"description", "search: case-insensitive search (default true)"}}},
+                {"file_type", {{"type", "string"}, {"description", "search: only files with this extension, e.g. 'jsonl' (optional)"}}},
+                {"max_results", {{"type", "number"}, {"description", "search: max hits (default 100, capped at 500)"}}},
+                {"session", {{"type", "string"}, {"description", "archives/read: session id or unique prefix (default: current session)"}}},
+                {"archive", {{"type", "string"}, {"description", "read: saved archive name (exact or unique substring) under <session>/saved/"}}},
+                {"file", {{"type", "string"}, {"description", "read: record file path relative to the session folder (e.g. teamworks.json, notices/seen.jsonl, saved/msg-...jsonl)"}}},
+                {"offset", {{"type", "number"}, {"description", "read: 0-based message/notice index to start at (default 0)"}}},
+                {"limit", {{"type", "number"}, {"description", "read/notes/sessions: max items to return"}}}};
+            t.required = {"operation"};
+            t.policy = cell::tools::Policy::Allow;
+            t.kind = cell::tools::ToolKind::Write;
+            t.phase = cell::tools::Phase::Deferred;
+            t.run = [this](const nlohmann::json &j, const cell::tools::runtime &rt, cell::ToolOutput &out) -> bool
+            {
+                try
+                {
+                    std::string op = cell::text::trim(mm_str(j, "operation"));
+                    cell::lower_ascii(op);
+                    if (op == "remember" || op == "add" || op == "save" || op == "write" || op == "note")
+                        return mm_remember_op(j, out);
+                    if (op == "notes" || op == "list_notes" || op == "search_notes" || op == "memory")
+                        return mm_notes_op(j, out);
+                    if (op == "sessions" || op == "list_sessions")
+                        return mm_sessions_op(j, out);
+                    if (op == "archives" || op == "list_archives")
+                        return mm_archives_op(j, rt, out);
+                    if (op == "search" || op == "query" || op == "rg")
+                        return mm_search_op(j, out);
+                    if (op == "read" || op == "show" || op == "get" || op == "history")
+                        return mm_read_op(j, rt, out);
+                    out.text = "operation must be remember, notes, sessions, archives, search, or read";
+                    return false;
+                }
+                catch (const std::exception &e)
+                {
+                    out.text = std::string("mm error: ") + e.what();
+                    return false;
+                }
+            };
+            return {t};
+        }
+
         // ---- workspace registry -----------------------------------------
         std::mutex ctx_mx;
         // held while a context is erased (workspace.close/delete) and while the
@@ -1926,7 +3405,12 @@ namespace app
             // worker thread would race that and rewrite the file for every turn
             u->eng = std::make_unique<cell::engine::runner>(cfg, vault, u->h, false,
                                                            [this]
-                                                           { return fl_host_tools(); });
+                                                           {
+                                                               auto list = fl_host_tools();
+                                                               auto mm = mm_host_tools();
+                                                               list.insert(list.end(), mm.begin(), mm.end());
+                                                               return list;
+                                                           });
             // FlowLink's remote bridges: tw's `cell` field lists peers and sends
             // a job over; both callbacks are no-ops while the service is off.
             u->eng->set_remote_hooks([this]
@@ -2810,7 +4294,6 @@ namespace app
             nlohmann::json s;
             s["think_level"] = cfg.think_level;
             s["tools"] = cfg.tools;
-            s["sandbox_mode"] = cell::box::mode_name(cell::box::sandbox_mode());
             s["autoallow"] = cfg.autoallow;
             s["compact_auto"] = cfg.compact_auto;
             s["auto_continue"] = cfg.auto_continue;
@@ -2946,12 +4429,11 @@ namespace app
         }
         // --------------------------------------------------------------
         //  compaction summary (see cell::engine::runner::compact and the
-        //  teamwork worker path): the summary is stored as an ordinary
-        //  {"role":"assistant","content": …} message whose content starts
-        //  with one of these headings — the UI renders it as a collapsed
-        //  "上下文摘要" card instead of a normal assistant turn. Older
-        //  sessions may carry the same block folded into the system prompt,
-        //  so the split works on any message text.
+        //  teamwork worker path): the summary lives in the leading system
+        //  prompt behind one of these headings — the UI splits it out of the
+        //  system block and renders it as a collapsed "上下文摘要" card. Older
+        //  sessions may carry the same block as an assistant message, so the
+        //  split works on any message text.
         // --------------------------------------------------------------
         static const std::vector<std::string> &summary_marks()
         {
@@ -3301,8 +4783,8 @@ namespace app
             }
             return out;
         }
-        // 会话里已有的压缩摘要（compact 落盘的 assistant 摘要消息；老会话可能
-        // 把它折叠进 system 块）。取最新的一条，没有就返回空串。
+        // 会话里已有的压缩摘要（现在写入开头 system 提示词；老会话可能是
+        // assistant 摘要消息）。取最新的一条，没有就返回空串。
         static std::string summary_of_transcript(const nlohmann::json &messages)
         {
             std::string best;
@@ -3429,7 +4911,6 @@ namespace app
             st["provider"] = cfg.providers.empty()
                                  ? ""
                                  : (cfg.current_provider.empty() ? cfg.providers[0].name : cfg.current_provider);
-            st["sandbox"] = cell::box::mode_name(cell::box::sandbox_mode());
             st["tools"] = cfg.tools;
             st["providers"] = providers_json();
             st["settings"] = settings_json();
@@ -4702,7 +6183,7 @@ namespace app
                     return ok_with(r);
                 }
                 // The knobs that decide HOW a remote turn runs (provider, model,
-                // thinking budget, sandbox, tool switch) belong to the machine
+                // thinking budget, tool switch) belong to the machine
                 // that runs it. They used to be off limits from a FlowLink tab,
                 // which left the remote composer showing "对端" and every turn
                 // silently using whatever the peer happened to have selected.
@@ -6182,19 +7663,6 @@ namespace app
             }
             if (p.contains("tools"))
                 cfg.tools = p["tools"].get<bool>();
-            if (p.contains("sandbox_mode"))
-            {
-                std::string m = p["sandbox_mode"].get<std::string>();
-                if (m == "read-only" || m == "readonly")
-                    cell::box::sandbox_mode() = cell::box::SandboxMode::ReadOnly;
-                else if (m == "edit-only" || m == "edit")
-                    cell::box::sandbox_mode() = cell::box::SandboxMode::EditOnly;
-                else if (m == "full-access" || m == "full")
-                    cell::box::sandbox_mode() = cell::box::SandboxMode::FullAccess;
-                else
-                    return fail("unknown sandbox mode: " + m);
-                cfg.sandbox_mode = m;
-            }
             if (p.contains("autoallow"))
                 cfg.autoallow = p["autoallow"].get<bool>();
             if (p.contains("compact_auto"))
@@ -6222,8 +7690,7 @@ namespace app
                 cfg.max_threads = (size_t)n;
                 cell::sys::pool_max_setting() = (size_t)n;
             }
-            // autoallow is only effective in full-access mode
-            cell::box::autoallow_enabled() = cfg.autoallow && cell::box::sandbox_mode() == cell::box::SandboxMode::FullAccess;
+            cell::box::autoallow_enabled() = cfg.autoallow;
             save_cfg();
             cell::sys::logger::instance().info("app", "settings updated via ui");
             nlohmann::json r = ok();

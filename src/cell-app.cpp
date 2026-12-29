@@ -1367,22 +1367,8 @@ namespace app
         else
             log.warn("app", std::format("config load: {}", res.error()));
 
-        // apply the exec sandbox mode from config (default: full-access)
-        {
-            std::string m = cell::text::trim(core.cfg.sandbox_mode);
-            if (m == "read-only" || m == "readonly")
-                cell::box::sandbox_mode() = cell::box::SandboxMode::ReadOnly;
-            else if (m == "edit-only" || m == "edit")
-                cell::box::sandbox_mode() = cell::box::SandboxMode::EditOnly;
-            else if (m == "full-access" || m == "full")
-                cell::box::sandbox_mode() = cell::box::SandboxMode::FullAccess;
-            else
-            {
-                log.warn("app", std::format("unknown sandbox mode '{}' - using full-access", m));
-                core.cfg.sandbox_mode = "full-access";
-            }
-            cell::box::autoallow_enabled() = core.cfg.autoallow && cell::box::sandbox_mode() == cell::box::SandboxMode::FullAccess;
-        }
+        // apply autoallow mode from config
+        cell::box::autoallow_enabled() = core.cfg.autoallow;
 
         // configure the read-only tool worker pool from config.json
         cell::sys::pool_max_setting() = std::clamp(core.cfg.max_threads, (size_t)1, (size_t)16);
@@ -1765,9 +1751,9 @@ namespace app
                     }
                 }
 
-                log.info("app", std::format("window up: workspaces={} active={} model={} providers={} sandbox={} serve={}",
+                log.info("app", std::format("window up: workspaces={} active={} model={} providers={} serve={}",
                                             core.ctxs.size(), core.active_ws, core.cfg.model_label(), core.cfg.providers.size(),
-                                            cell::box::mode_name(cell::box::sandbox_mode()), serve_port));
+                                            serve_port));
 #ifdef _WIN32
                 // desktop shell only: smoke runs terminate themselves and must
                 // not leave an icon (or a close that hides) behind
