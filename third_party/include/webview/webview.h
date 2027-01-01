@@ -5342,50 +5342,138 @@ private:
     GetModuleFileNameW(nullptr, currentExePath, MAX_PATH);
     wchar_t *currentExeName = PathFindFileNameW(currentExePath);
 
-    wchar_t dataPath[MAX_PATH];
-    if (!SUCCEEDED(
-            SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, dataPath))) {
-      return error_info{WEBVIEW_ERROR_UNSPECIFIED, "SHGetFolderPathW failed"};
-    }
-    wchar_t userDataFolder[MAX_PATH];
-    PathCombineW(userDataFolder, dataPath, currentExeName);
-
-    m_com_handler = new webview2_com_handler(
-        wnd, cb,
-        [&](ICoreWebView2Controller *controller, ICoreWebView2 *webview) {
-          if (!controller || !webview) {
-            flag.clear();
-            return;
+    // Pick the WebView2 user data folder. It used to be hard-coded to
+    // %APPDATA%\<exe name>, which a locked-down profile can deny to the
+    // browser child process ("Lock file can not be created! Error code: 5"),
+    // failing the whole app. WEBVIEW2_USER_DATA_FOLDER overrides it; otherwise
+    // try writable candidates in order, and if the browser still fails to
+    // start with one (the child process can have stricter rights than this
+    // one), move on to the next.
+    std::vector<std::wstring> userDataFolders;
+    {
+      DWORD envLen =
+          GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER", nullptr, 0);
+      if (envLen > 0) {
+        std::wstring dir(envLen, L'\0');
+        DWORD got = GetEnvironmentVariableW(L"WEBVIEW2_USER_DATA_FOLDER",
+                                            dir.data(), envLen);
+        if (got > 0 && got < envLen) {
+          dir.resize(got);
+          userDataFolders.push_back(std::move(dir));
+        }
+      }
+      if (userDataFolders.empty()) {
+        auto writable = [](const std::wstring &dir) {
+          if (!CreateDirectoryW(dir.c_str(), nullptr) &&
+              GetLastError() != ERROR_ALREADY_EXISTS) {
+            return false;
           }
-          controller->AddRef();
-          webview->AddRef();
-          m_controller = controller;
-          m_webview = webview;
-          flag.clear();
-        });
+          const std::wstring probe = dir + L"\\.webview-write-probe";
+          HANDLE h =
+              CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr,
+                          CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+          if (h == INVALID_HANDLE_VALUE) {
+            return false;
+          }
+          CloseHandle(h);
+          DeleteFileW(probe.c_str());
+          return true;
+        };
+        wchar_t dataPath[MAX_PATH];
+        wchar_t tmpPath[MAX_PATH];
+        std::wstring candidates[4];
+        int count = 0;
+        if (SUCCEEDED(
+                SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, dataPath))) {
+          candidates[count++] = std::wstring(dataPath) + L"\\" + currentExeName;
+        }
+        if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0,
+                                       dataPath))) {
+          candidates[count++] =
+              std::wstring(dataPath) + L"\\" + currentExeName;
+        }
+        DWORD tmpLen = GetEnvironmentVariableW(L"TEMP", tmpPath, MAX_PATH);
+        if (tmpLen > 0 && tmpLen < MAX_PATH) {
+          candidates[count++] =
+              std::wstring(tmpPath) + L"\\" + currentExeName + L"-webview2";
+        }
+        const std::wstring exeFull(currentExePath);
+        const std::size_t slash = exeFull.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) {
+          candidates[count++] = exeFull.substr(0, slash + 1) + currentExeName +
+                                L".WebView2";
+        }
+        for (int i = 0; i < count; ++i) {
+          if (writable(candidates[i])) {
+            userDataFolders.push_back(candidates[i]);
+          }
+        }
+        if (userDataFolders.empty() && count > 0) {
+          userDataFolders.push_back(candidates[0]);
+        }
+        if (userDataFolders.empty()) {
+          return error_info{WEBVIEW_ERROR_UNSPECIFIED,
+                            "SHGetFolderPathW failed"};
+        }
+      }
+    }
 
-    m_com_handler->set_attempt_handler([&] {
-      return m_webview2_loader.create_environment_with_options(
-          nullptr, userDataFolder, nullptr, m_com_handler);
-    });
-    m_com_handler->try_create_environment();
-
-    // Pump the message loop until WebView2 has finished initialization.
     bool got_quit_msg = false;
     MSG msg;
-    while (flag.test_and_set() && GetMessageW(&msg, nullptr, 0, 0) >= 0) {
-      if (msg.message == WM_QUIT) {
-        got_quit_msg = true;
+    for (std::size_t i = 0; i < userDataFolders.size(); ++i) {
+      flag.test_and_set();
+      const std::wstring userDataFolder = userDataFolders[i];
+      if (m_com_handler) {
+        m_com_handler->Release();
+        m_com_handler = nullptr;
+      }
+      m_com_handler = new webview2_com_handler(
+          wnd, cb,
+          [&](ICoreWebView2Controller *controller, ICoreWebView2 *webview) {
+            if (!controller || !webview) {
+              flag.clear();
+              return;
+            }
+            controller->AddRef();
+            webview->AddRef();
+            m_controller = controller;
+            m_webview = webview;
+            flag.clear();
+          });
+
+      m_com_handler->set_attempt_handler([&, userDataFolder] {
+        return m_webview2_loader.create_environment_with_options(
+            nullptr, userDataFolder.c_str(), nullptr, m_com_handler);
+      });
+      m_com_handler->try_create_environment();
+
+      // Pump the message loop until WebView2 has finished initialization.
+      while (flag.test_and_set() && GetMessageW(&msg, nullptr, 0, 0) >= 0) {
+        if (msg.message == WM_QUIT) {
+          got_quit_msg = true;
+          break;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+      }
+      if (got_quit_msg) {
+        return error_info{WEBVIEW_ERROR_CANCELED};
+      }
+      if (m_controller && m_webview) {
         break;
       }
-      TranslateMessage(&msg);
-      DispatchMessageW(&msg);
-    }
-    if (got_quit_msg) {
-      return error_info{WEBVIEW_ERROR_CANCELED};
     }
     if (!m_controller || !m_webview) {
-      return error_info{WEBVIEW_ERROR_INVALID_STATE};
+      std::string tried;
+      for (const auto &folder : userDataFolders) {
+        if (!tried.empty()) {
+          tried += ", ";
+        }
+        tried += narrow_string(folder);
+      }
+      return error_info{WEBVIEW_ERROR_INVALID_STATE,
+                        "WebView2 environment init failed (user data folders: " +
+                            tried + ")"};
     }
     ICoreWebView2Settings *settings = nullptr;
     auto res = m_webview->get_Settings(&settings);

@@ -1221,6 +1221,27 @@ namespace app
     // FlowLink 的 47821/47822 与本仓的 8787（--headless 的开发口）。
     constexpr int kDesktopPort = 47900;
 
+    // True when `dir` exists (or can be created) and a probe file can be
+    // written and removed there.
+    static bool prepare_writable_dir(const std::filesystem::path &dir)
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec || !std::filesystem::is_directory(dir, ec) || ec)
+            return false;
+        const auto probe = dir / ".cell-write-probe";
+        {
+            std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+            if (!out)
+                return false;
+            out << "probe";
+            if (!out.good())
+                return false;
+        }
+        std::filesystem::remove(probe, ec);
+        return true;
+    }
+
     int gui_main(int argc, char const *argv[])
     {
         std::string ui_arg; // --ui FILE: serve the page from disk (dev mode)
@@ -1305,6 +1326,13 @@ namespace app
         {
             // probe only: no window, no config, no session — the desktop app
             // asks the same question once per launch (app_core::start_update_check)
+            // first request exports the system CA roots, whose PEM writer uses
+            // libsodium's base64 codec, so init it before touching curl
+            if (sodium_init() < 0)
+            {
+                fprintf(stderr, "sodium_init() failed\n");
+                return 2;
+            }
             curl_global_init(CURL_GLOBAL_DEFAULT);
             nlohmann::json r = update::probe();
             printf("%s\n", r.dump(2).c_str());
@@ -1352,6 +1380,25 @@ namespace app
         // two-instance FlowLink tests). Same rule: before the logger opens.
         if (!root_arg.empty())
             cell::root = std::filesystem::absolute(root_arg);
+        if (smoke && !prepare_writable_dir(cell::root))
+        {
+            // a locked-down profile can refuse writes under %TEMP% (or under an
+            // explicit --root): --smoke-ws then fails with "not a directory"
+            // when it creates its two workspaces. Use the first writable root.
+            const std::filesystem::path fallbacks[] = {
+                std::filesystem::temp_directory_path() / "cell-desktop-smoke",
+                std::filesystem::current_path() / "cell-desktop-smoke",
+                cell::plat::executable_dir() / "cell-desktop-smoke",
+            };
+            for (const auto &c : fallbacks)
+                if (prepare_writable_dir(c))
+                {
+                    fprintf(stderr, "smoke: data root %s is not writable, using %s\n",
+                            cell::root.string().c_str(), c.string().c_str());
+                    cell::root = c;
+                    break;
+                }
+        }
 
         auto &log = cell::sys::logger::instance();
         cell::sys::install_handlers();
@@ -1535,7 +1582,44 @@ namespace app
                     core.start_update_check();
 
                 // ---- desktop window ---------------------------------------
-                webview::webview w(false, nullptr);
+                // WebView2 environment init can fail (e.g. a locked-down profile
+                // refuses the user data folder); webview's constructor throws
+                // then. Report it instead of letting terminate() abort the
+                // process with 0xC0000409.
+                std::optional<webview::webview> window_holder;
+                try
+                {
+                    window_holder.emplace(false, nullptr);
+                }
+                catch (const webview::exception &e)
+                {
+                    const int code = static_cast<int>(e.error().code());
+                    log.error("app", std::format("webview init failed (code={}): {} "
+                                                 "(hint: set WEBVIEW2_USER_DATA_FOLDER to a writable directory)",
+                                                 code, e.what()));
+                    if (smoke)
+                    {
+                        printf("SMOKE_FAIL (webview init failed: code=%d %s)\n", code, e.what());
+                        fflush(stdout);
+                    }
+                }
+                catch (const std::exception &e)
+                {
+                    log.error("app", std::format("webview init failed: {}", e.what()));
+                    if (smoke)
+                    {
+                        printf("SMOKE_FAIL (webview init failed: %s)\n", e.what());
+                        fflush(stdout);
+                    }
+                }
+                if (!window_holder)
+                {
+                    core.begin_shutdown();
+                    core.wait_idle(std::chrono::seconds(30));
+                    core.shutdown();
+                    return 1;
+                }
+                webview::webview &w = *window_holder;
                 w.set_title("cell");
                 w.set_size(900, 600, WEBVIEW_HINT_MIN);
                 w.set_size(1160, 800, WEBVIEW_HINT_NONE);
